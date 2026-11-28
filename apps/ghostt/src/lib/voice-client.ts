@@ -19,6 +19,9 @@ const PTT_KEY = "KeyT";
 /** RMS above this counts as talking. */
 const SPEAKING_THRESHOLD = 0.04;
 const ACTIVITY_INTERVAL_MS = 100;
+/** An offerer whose connection is not up after this long sends a fresh offer (lost handshake messages). */
+const HANDSHAKE_RETRY_MS = 10_000;
+const HANDSHAKE_RETRIES = 5;
 /** Full volume within this distance, fading to silence at VOICE_HEARING_RANGE. */
 const VOICE_REF_DISTANCE = 3;
 
@@ -80,6 +83,8 @@ export class VoiceClient {
     this.listen(
       room.onMessage(VOICE_CONFIG_MESSAGE, (msg: VoiceConfigMessage) => {
         if (msg.iceServers?.length) this.iceServers = msg.iceServers;
+        const turn = this.iceServers.some((s) => [s.urls].flat().some((u) => String(u).startsWith("turn")));
+        console.info(`[Voice] ICE servers: ${this.iceServers.length} (${turn ? "with" : "no"} TURN relay)`);
       }),
     );
     this.listen(room.onMessage(VOICE_PEERS_MESSAGE, (msg: VoicePeersMessage) => this.setPeers(msg.peers ?? [])));
@@ -202,6 +207,7 @@ export class VoiceClient {
   // ── Peers ──────────────────────────────────────────────────────────────────
 
   private setPeers(list: VoicePeer[]) {
+    console.info(`[Voice] Server paired us with ${list.length} player(s)${this.state.joined ? "" : " (ignored: not in voice)"}`);
     const wanted = new Map(list.map((p) => [p.sessionId, p]));
 
     for (const id of [...this.peers.keys()]) {
@@ -243,13 +249,29 @@ export class VoiceClient {
       if (e.candidate) this.signal(info.sessionId, { type: "candidate", candidate: e.candidate.toJSON() as any });
     };
     pc.ontrack = (e) => this.attachStream(peer, e.streams[0] ?? new MediaStream([e.track]));
+    pc.oniceconnectionstatechange = () => console.info(`[Voice] ${info.sessionId} ICE: ${pc.iceConnectionState}`);
     pc.onconnectionstatechange = () => {
+      console.info(`[Voice] ${info.sessionId} connection: ${pc.connectionState}`);
       // The offerer recovers a dropped connection; the other side waits for it.
       if (pc.connectionState === "failed" && peer.info.initiator) pc.restartIce();
       this.publishPeers();
     };
 
     if (info.initiator) {
+      // A handshake message lost on the way (e.g. the other side's connection
+      // blipped) would leave this stuck "connecting" forever. Retry: a new
+      // offer, which the other side takes like the first one.
+      let retries = 0;
+      const retry = setInterval(() => {
+        if (this.peers.get(info.sessionId) !== peer || pc.connectionState === "connected" || pc.connectionState === "closed" || retries >= HANDSHAKE_RETRIES) {
+          clearInterval(retry);
+          return;
+        }
+        retries++;
+        console.info(`[Voice] ${info.sessionId} still ${pc.connectionState} after ${HANDSHAKE_RETRY_MS / 1000}s: retrying (${retries}/${HANDSHAKE_RETRIES})`);
+        pc.restartIce();
+      }, HANDSHAKE_RETRY_MS);
+
       // One audio slot both ways. The mic is swapped in and out with replaceTrack,
       // which needs no new handshake.
       const transceiver = pc.addTransceiver("audio", { direction: "sendrecv" });
@@ -274,6 +296,7 @@ export class VoiceClient {
 
   private async onSignal(from: string, signal: VoiceSignal) {
     const peer = this.peers.get(from);
+    if (signal.type === "description") console.info(`[Voice] ${signal.sdp.type} from ${from}${peer ? "" : " (no peer yet: dropped)"}`);
     if (!peer) return;
     const { pc } = peer;
 

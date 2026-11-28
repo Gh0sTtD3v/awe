@@ -30,6 +30,7 @@ export function VoiceControls() {
   const canSpeak = !!self?.permissions.includes("speak");
   const connected = Object.values(voice.peers).filter((s) => s === "connected").length;
   const failed = Object.values(voice.peers).filter((s) => s === "failed").length;
+  const connecting = Object.values(voice.peers).filter((s) => s === "connecting").length;
   const live = players.find((p) => p.isLocal)?.broadcasting ?? false;
   const canBroadcast = !!self?.permissions.includes("broadcast_voice");
   // Who's live to us: names for the connected peers broadcasting to our chunk.
@@ -83,6 +84,7 @@ export function VoiceControls() {
               : connected === 0
                 ? "Nobody nearby"
                 : `${connected} nearby`}
+            {connecting > 0 && ` · connecting to ${connecting}…`}
             {failed > 0 && ` · ${failed} can't connect`}
           </div>
         </div>

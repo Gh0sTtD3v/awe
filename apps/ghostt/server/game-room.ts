@@ -434,8 +434,11 @@ export class GameRoom extends Room<{ state: GameState }> {
     // Forget the last chat room sent so it's sent again.
     this.chatRooms.delete(client.sessionId);
     this.updateChatRoom(client);
-    // Voice peers are only sent when they change: anything missed while away is sent again.
-    this.voice.resend(client.sessionId);
+    // Voice handshake messages sent while they were away are lost, which left
+    // their voice connections stuck "connecting". Re-pair from scratch: first
+    // drop them from voice (everyone closes their connection to them, they
+    // close all of theirs), then pair again so both sides start fresh.
+    this.updateVoice(client.sessionId);
     this.updateVoice();
     await this.refreshAccess(client);
   }
@@ -602,13 +605,14 @@ export class GameRoom extends Room<{ state: GameState }> {
   }
 
   /** Re-plan voice connections and tell each client whose peer list changed. */
-  private updateVoice() {
+  /** `leaveOut`: pair as if this player weren't in voice (used to reset their connections). */
+  private updateVoice(leaveOut?: string) {
     // Rooms are private: same room only, at any distance there; nobody across a room's walls.
     // Live broadcasters also reach everyone outside rooms in their chunk.
     const members: VoiceMember[] = [];
     this.state.players.forEach((p, sessionId) => {
       if (p.broadcasting && !(p.inVoice && this.canBroadcast(sessionId))) p.broadcasting = false;
-      if (!p.inVoice) return;
+      if (!p.inVoice || sessionId === leaveOut) return;
       const room = this.chatRooms.get(sessionId) ?? null;
       members.push({
         sessionId,
