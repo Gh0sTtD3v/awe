@@ -15,6 +15,7 @@ import PostProcessing from "./rendering/postprocessing";
 import StarfieldTunnel, { STARFIELD_STATES } from "./resources/scenes/tunnel";
 import { ShaderOverride } from "./xtend";
 import Mediator from "./mediator";
+import AutoQuality from "./auto-quality";
 import Loader from "./loader";
 import { Subsystems } from "./subsystems";
 import { SET_LIGHTING_STATE } from "./lighting-state";
@@ -49,6 +50,7 @@ export class WorldWeb extends Group implements WorldAdapter {
 
   async preload(): Promise<void> {
     this.addEvents();
+    AutoQuality.init(Renderer);
     Scene.add(this);
     SET_GPU_TIER(await getGPUTier());
     await StarfieldTunnel.preload();
@@ -75,7 +77,48 @@ export class WorldWeb extends Group implements WorldAdapter {
     this._isIntroVisible = false;
     Scene.visible = true;
     SET_SHADOW_NEEDS_UPDATE(true);
+    // Build every shader now, in parallel, instead of linking each program
+    // synchronously the first time its material comes into view (~1 s
+    // freeze when first walking into the XION spaceport). Not awaited.
+    void this.precompile();
     return StarfieldTunnel.setState(STARFIELD_STATES.GAME);
+  }
+
+  /**
+   * Builds the programs of every visible material of the scene with
+   * renderer.compileAsync (parallel compile, polled over the next frames)
+   * and uploads their textures.
+   * The scene is hidden during the intro, and compile() only walks visible
+   * objects, so it is shown just for the synchronous traversal.
+   */
+  precompile(): Promise<void> {
+    const camera = Camera.current as any;
+    if (!camera || !(Renderer as any).compileAsync) return Promise.resolve();
+    const wasVisible = Scene.visible;
+    Scene.visible = true;
+    let pending: Promise<unknown>;
+    try {
+      pending = Renderer.compileAsync(Scene, camera);
+      // Upload the textures too (three uploads lazily on first draw; the
+      // spaceport's ~40 textures cost an 850 ms frame on first arrival).
+      const textures = new Set<any>();
+      Scene.traverseVisible((obj: any) => {
+        const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+        for (const m of mats) {
+          for (const k in m) if (m[k]?.isTexture) textures.add(m[k]);
+          if (m.uniforms) for (const k in m.uniforms) if (m.uniforms[k]?.value?.isTexture) textures.add(m.uniforms[k].value);
+        }
+      });
+      textures.forEach((t) => Renderer.initTexture(t));
+    } catch (e) {
+      pending = Promise.reject(e);
+    } finally {
+      Scene.visible = wasVisible;
+    }
+    return pending.then(
+      () => undefined,
+      (e) => console.warn("precompile failed", e),
+    );
   }
 
   async createSpace(opts: SpaceOpts): Promise<Space> {

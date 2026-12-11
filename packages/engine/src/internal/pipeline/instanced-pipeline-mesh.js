@@ -3,6 +3,8 @@ import { EngineEvents } from "../engine-events";
 import InstancedMeshWrapper from "./instance-mesh-wrapper";
 import PipelineMesh from "./pipeline-mesh";
 import Camera from "../../camera";
+import { FPS_FLAGS } from "../constants";
+import { isFullShadowRefresh } from "./instanced-geometry";
 
 export default class InstancedPipelineMesh extends PipelineMesh {
   constructor(geometry, material, opts) {
@@ -133,6 +135,10 @@ export default class InstancedPipelineMesh extends PipelineMesh {
       this.visible = false;
 
       // Note: _lods visibility is now handled by LODInstancedGroup for LOD meshes
+    } else if (!this._isInViewOwnBounds(camera)) {
+      // FPS: per-mesh frustum cull with this mesh's own bounds. Only the
+      // draw is skipped; the shared instance buffers stay untouched.
+      this.visible = false;
     } else {
       this.visible = true;
 
@@ -140,6 +146,36 @@ export default class InstancedPipelineMesh extends PipelineMesh {
     }
 
     // console.log( this._closestDistance)
+  }
+
+  _isInViewOwnBounds(camera) {
+    if (FPS_FLAGS.meshCull == false) return true;
+
+    const geometry = this.geometry;
+
+    if (geometry.useFrustumCulling == false) return true;
+
+    if (geometry.anyWrapperOwnSphereInFrustum == null) return true;
+
+    // custom whole-geometry test (particles): its own bounds are not the
+    // mesh's, keep the per-instance result
+    if (geometry.useUniqueFrustumTestFunction != null) return true;
+
+    // the static shadow map is about to be redrawn: it needs every mesh
+    if (isFullShadowRefresh()) return true;
+
+    const source = geometry.copyBuffer != null ? geometry.copyBuffer : geometry;
+
+    const wrappers = source.visibleWrappers;
+
+    // octree sorter / non-sorted path: no visible list, keep old behaviour
+    if (wrappers == null || source.useSorting == false || source.sorter != null) {
+      return true;
+    }
+
+    const frustum = camera && camera.frustum ? camera.frustum : Camera._frustum;
+
+    return geometry.anyWrapperOwnSphereInFrustum(wrappers, frustum, camera);
   }
 
   add(opts) {

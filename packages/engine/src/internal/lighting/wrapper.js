@@ -15,6 +15,7 @@ import {
   SET_SHADOW_NEEDS_UPDATE,
   CAMERA_LAYERS,
   IS_EDIT_MODE,
+  STATIC_SHADOW_LIGHTS,
 } from "../constants";
 import FBOHelper from "../utils/globals/fbo-helper";
 import emitter from "../engine-emitter";
@@ -100,6 +101,8 @@ export default class LightingWrapper extends Object3D {
 
     // Static shadow only updates when needsUpdate is set to true
     this.directionalLight.shadow.autoUpdate = false;
+
+    STATIC_SHADOW_LIGHTS.add(this.directionalLight);
 
     if (IS_EDIT_MODE != true) {
       this.directionalLight.matrixAutoUpdate = false;
@@ -500,6 +503,10 @@ export default class LightingWrapper extends Object3D {
 
   dispose() {
     this.removeEvents();
+
+    if (this.directionalLight) {
+      STATIC_SHADOW_LIGHTS.delete(this.directionalLight);
+    }
 
     this.desactivate(true);
 
