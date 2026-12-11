@@ -1,5 +1,4 @@
 import Augmented from "../../events/augmented";
-import { makeEmotes } from "./emotes";
 import {
   IDLE,
   WALK,
@@ -35,14 +34,6 @@ class VRMAnimation extends Augmented {
 
   setAnimationJSON(anims) {
     //
-    // Built-in emotes (sit on the floor, dances, yoga, wave, Kamehameha), made
-    // in code on every client so other players see them too (only the name
-    // travels over the network).
-    const emotes = makeEmotes();
-    for (const key of Object.keys(emotes)) {
-      if (anims[key] == null) anims[key] = emotes[key];
-    }
-
     this._animMap = anims;
 
     this._anims = Object.values(anims);

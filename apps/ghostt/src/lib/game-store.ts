@@ -3,7 +3,7 @@ import { Store } from "@/hooks/use-store";
 interface GameState {
   started: boolean;
   paused: boolean;
-  /** Movement modes: flying (K) and fast speed (Q wheel; on at start). */
+  /** Movement modes (K / J). */
   flying: boolean;
   fast: boolean;
   /** Short centred message when a mode is toggled, e.g. "FLY MODE ON". */
@@ -16,7 +16,7 @@ export const gameStore = new Store<GameState>({
   started: false,
   paused: false,
   flying: false,
-  fast: true,
+  fast: false,
   modeNotice: null,
   uiHidden: false,
 });

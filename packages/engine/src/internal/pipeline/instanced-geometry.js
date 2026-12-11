@@ -253,11 +253,9 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
             camPosition = _camWorldPos.setFromMatrixPosition(camera.matrixWorld);
         }
         if (FPS_FLAGS.minPixels > 0 && camera != null && camera.isPerspectiveCamera) {
-            // CSS pixels, so the limit means the same on every screen and
-            // quality setting (drawing-buffer pixels change with DPR / ?quality)
-            const el = Renderer.domElement;
-            const cssHeight = el.clientHeight || el.height / (Renderer.getPixelRatio?.() || 1);
-            pixelScale = (cssHeight * 0.5) / Math.tan((camera.fov * Math.PI) / 360);
+            pixelScale =
+                (Renderer.domElement.height * 0.5) /
+                Math.tan((camera.fov * Math.PI) / 360);
         }
         const minPixels = FPS_FLAGS.minPixels;
         const minPixelArea = minPixels * minPixels;
@@ -308,18 +306,14 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
                 continue;
             }
 
-            // optional screen-size cull (FPS_FLAGS.minPixels, 0 = off): the
-            // object's on-screen WIDTH in CSS pixels. The mesh is drawn or
-            // skipped as a whole, so the on-screen area of all its small
-            // in-view instances is summed: a cloud of tiny pieces stays visible
-            // while one lone small object is skipped. Instances flagged
-            // keepSmall (spline particles: they show where a lift is from far
-            // away) are never skipped for size.
+            // optional screen-size cull (FPS_FLAGS.minPixels, 0 = off). The
+            // mesh is drawn or skipped as a whole, so the on-screen area of
+            // all its small in-view instances is summed: a cloud of tiny
+            // particles stays visible while one lone small object is skipped.
             if (pixelScale > 0) {
                 const d = _ownSphere.center.distanceTo(camPosition);
                 if (d > _ownSphere.radius) {
-                    const px = (2 * _ownSphere.radius / d) * pixelScale;
-                    if (px < minPixels && wrapper.opts != null && wrapper.opts.keepSmall === true) return true;
+                    const px = (_ownSphere.radius / d) * pixelScale;
                     if (px < minPixels) {
                         pixelArea += px * px;
                         if (pixelArea < minPixelArea) continue;

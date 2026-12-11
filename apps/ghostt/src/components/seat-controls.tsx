@@ -38,10 +38,9 @@ export function SeatControls() {
   return (
     <button
       onClick={() => getScript()?.toggleSit()}
-      className="fixed bottom-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-2xl bg-black/70 px-6 py-3 text-[21px] leading-tight text-white/90 backdrop-blur-sm hover:bg-black/80"
+      className="fixed bottom-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-black/70 px-4 py-2 text-sm text-white/90 backdrop-blur-sm hover:bg-black/80"
     >
-      {/* 1.5 times the size of the other prompts: it has to be seen next to a seat. */}
-      <kbd className="rounded-lg border-2 border-white/20 px-3 py-[3px] font-mono text-[18px] font-bold">E</kbd>
+      <kbd className="rounded-md border border-white/20 px-2 py-0.5 font-mono text-xs font-bold">E</kbd>
       <span>{seated ? "Stand up" : nearSeat?.prompt}</span>
     </button>
   );

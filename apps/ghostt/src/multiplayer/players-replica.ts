@@ -6,10 +6,6 @@ import {
   type ComponentReplicaSpec,
 } from "./component-replica";
 import type { TransformSyncState } from "./transform-sync";
-import { EMOTES } from "../../shared/emotes";
-
-/** Emote clips that play once (wave, Kamehameha): don't loop them while waiting for the next update. */
-const ONE_SHOT_CLIPS = new Set(EMOTES.filter((e) => e.duration != null).map((e) => e.clip.toLowerCase()));
 
 type PlayerAvatarTemplate = AvatarComponent["data"];
 
@@ -61,14 +57,7 @@ export function createPlayersReplica(
       if (component.data?.animation !== model.anim) {
         // Crossfade out whatever was playing; without stopAll the previous
         // clip keeps running and blends with the new one.
-        const once = ONE_SHOT_CLIPS.has(model.anim.toLowerCase());
-        component.play(model.anim, {
-          fadeIn: 0.15,
-          fadeOut: 0.15,
-          stopAll: true,
-          persist: true,
-          ...(once ? { loop: "once" as const, clampWhenFinished: true, reset: true } : {}),
-        });
+        component.play(model.anim, { fadeIn: 0.15, fadeOut: 0.15, stopAll: true, persist: true });
       }
     },
   };
