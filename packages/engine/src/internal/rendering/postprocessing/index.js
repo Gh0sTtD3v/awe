@@ -12,6 +12,8 @@ import {
 
 import Renderer from "../../renderer";
 
+import Camera from "../../../camera";
+
 import { FBO_DEBUG, DPI } from "../../constants";
 
 import Quad from "./quad";
@@ -91,6 +93,9 @@ class PostProcessing {
       Renderer.info.render.manualFrame++;
     }
     incrementFrame();
+
+    // FPS: cull with the frustum of the pose actually rendered this frame
+    Camera.refreshFrustumForRender(camera);
 
     emitter.emit(EngineEvents.BEFORE_SCENE_RENDER, scene, camera);
 

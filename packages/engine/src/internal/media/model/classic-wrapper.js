@@ -4,13 +4,93 @@ import {
   LoopOnce,
   LoopPingPong,
   LoopRepeat,
+  DoubleSide,
+  Sphere,
+  Vector3,
 } from "three";
-import { DEBUG_PHYSICS } from "../../constants";
+import { DEBUG_PHYSICS, FPS_FLAGS } from "../../constants";
 import emitter from "../../engine-emitter";
 import { EngineEvents } from "../../engine-events";
 import { disposeThreeResources } from "../../utils/dispose";
 import { buildCollisionMeshFromScene } from "./build-collision-mesh";
 import Scene from "../../scene";
+
+const _cullCamPos = new Vector3();
+
+function measureCullSphere(item) {
+  const { mesh, sphere } = item;
+
+  if (mesh.isSkinnedMesh && mesh.skeleton) {
+    mesh.computeBoundingSphere();
+    sphere.copy(mesh.boundingSphere);
+  } else {
+    if (mesh.geometry.boundingSphere == null) {
+      mesh.geometry.computeBoundingSphere();
+    }
+    sphere.copy(mesh.geometry.boundingSphere);
+  }
+
+  sphere.applyMatrix4(mesh.matrixWorld);
+  // animated parts move a little around their measured pose
+  sphere.radius += 2;
+}
+
+/**
+ * three.js draws a transparent DoubleSide material in two passes (back faces,
+ * then front faces) and sets `material.needsUpdate = true` before EACH pass,
+ * so every such material re-runs getProgram() (parameters + custom program
+ * cache key strings) twice per render, every frame. The XION world has ~285
+ * of these (animated models) => ~20 ms CPU per frame and ~770 extra draws.
+ * forceSinglePass draws them in one pass with no program refresh.
+ */
+export function singlePassDoubleSided(root) {
+  root.traverse((child) => {
+    const mats = Array.isArray(child.material)
+      ? child.material
+      : child.material
+        ? [child.material]
+        : null;
+    if (mats == null) return;
+    for (let i = 0; i < mats.length; i++) {
+      if (mats[i].side === DoubleSide) mats[i].forceSinglePass = true;
+    }
+  });
+}
+
+/**
+ * GLTFLoader (and the skeleton-aware clone) give every skinned primitive its
+ * own Skeleton, even when they are driven by the same bones with the same
+ * inverse bind matrices. three updates every Skeleton each render (bone
+ * matrix loop + a float-texture upload). XION: 459 skeletons / ~97,000 bone
+ * matrices / 459 texture uploads per frame collapse to 16 / ~2,200 / 16.
+ * Sharing is exact: Skeleton.update() only depends on bones + boneInverses.
+ */
+export function shareSkeletons(root) {
+  const byBones = new Map();
+  root.traverse((child) => {
+    if (!child.isSkinnedMesh || child.skeleton == null) return;
+    const skeleton = child.skeleton;
+    let key = "";
+    for (let i = 0; i < skeleton.bones.length; i++) {
+      key += (skeleton.bones[i] ? skeleton.bones[i].id : -1) + ",";
+    }
+    let candidates = byBones.get(key);
+    if (candidates == null) byBones.set(key, (candidates = []));
+    for (let c = 0; c < candidates.length; c++) {
+      const shared = candidates[c];
+      if (shared === skeleton) return;
+      let same = true;
+      for (let i = 0; i < skeleton.boneInverses.length && same; i++) {
+        same = skeleton.boneInverses[i].equals(shared.boneInverses[i]);
+      }
+      if (same) {
+        child.skeleton = shared;
+        return;
+      }
+    }
+    candidates.push(skeleton);
+  });
+}
 
 export default class ClassicWrapper extends Object3D {
   constructor(gltf, data) {
@@ -57,29 +137,104 @@ export default class ClassicWrapper extends Object3D {
 
     this.animations = this.gltf.animations.slice();
 
+    this.useTransparency = data.useTransparency ?? false;
+
     this.opacity = this._opacity;
 
-    this.useTransparency = data.useTransparency ?? false;
+    singlePassDoubleSided(this.gltf.scene);
+    shareSkeletons(this.gltf.scene);
+
+    this._distanceCullEvent = this._distanceCull.bind(this);
+    emitter.on(EngineEvents.BEFORE_SCENE_RENDER, this._distanceCullEvent);
+  }
+
+  /**
+   * FPS: distance culling for the meshes of animated models
+   * (FPS_FLAGS.animMaxDistance, Infinity = off). Each mesh gets a world
+   * bounding sphere measured once with its current pose (skinned meshes
+   * include the bones), plus a 2 m margin for the animation.
+   */
+  _distanceCull(scene, camera) {
+    const maxDistance = FPS_FLAGS.animMaxDistance;
+
+    if (this._cullMeshes == null) {
+      if (maxDistance === Infinity) return;
+
+      this._cullMeshes = [];
+      this.gltf.scene.traverse((child) => {
+        if (child.isMesh) {
+          this._cullMeshes.push({ mesh: child, sphere: new Sphere(), hidden: false });
+        }
+      });
+      this._cullStamp = -Infinity;
+    }
+
+    const list = this._cullMeshes;
+
+    if (maxDistance === Infinity) {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].hidden) {
+          list[i].mesh.visible = true;
+          list[i].hidden = false;
+        }
+      }
+      return;
+    }
+
+    if (camera == null || this.parent == null) return;
+
+    // measure the spheres once, on the first frame the flag is on. A per-frame
+    // refresh (skinned computeBoundingSphere walks every vertex through its
+    // bones) cost more CPU than the culling saved and caused hitches.
+    if (this._cullStamp === -Infinity) {
+      this._cullStamp = 0;
+      for (let i = 0; i < list.length; i++) measureCullSphere(list[i]);
+    }
+
+    _cullCamPos.setFromMatrixPosition(camera.matrixWorld);
+
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      const far =
+        item.sphere.center.distanceTo(_cullCamPos) - item.sphere.radius >
+        maxDistance;
+
+      if (far && item.mesh.visible) {
+        item.mesh.visible = false;
+        item.hidden = true;
+      } else if (!far && item.hidden) {
+        item.mesh.visible = true;
+        item.hidden = false;
+      }
+    }
   }
 
   set opacity(value) {
+    const apply = (m) => {
+      if (m._originalOpacity == null) {
+        m._originalOpacity = m.opacity;
+      }
+      m.opacity = value * m._originalOpacity;
+
+      // FPS: upgradeObject keeps blending only on materials that
+      // need it; turn it on while faded (opacity < 1), off again when opaque.
+      if (m._originalTransparent != null) {
+        const needs =
+          m._originalTransparent || this.useTransparency === true || m.opacity < 1;
+        if (m.transparent !== needs) {
+          m.transparent = needs;
+          m.needsUpdate = true;
+        }
+      }
+    };
+
     this.gltf.scene.traverse((child) => {
       // I'm a mesh
       if (child.material != null) {
         if (Array.isArray(child.material)) {
-          for (var i = 0; i < child.material.length; i++) {
-            if (child.material[i]._originalOpacity == null) {
-              child.material[i]._originalOpacity = child.material[i].opacity;
-            }
-            child.material[i].opacity =
-              value * child.material[i]._originalOpacity;
-          }
+          for (var i = 0; i < child.material.length; i++) apply(child.material[i]);
         } else {
-          if (child.material._originalOpacity == null) {
-            child.material._originalOpacity = child.material.opacity;
-          }
-
-          child.material.opacity = value * child.material._originalOpacity;
+          apply(child.material);
         }
       }
     });
@@ -313,6 +468,11 @@ export default class ClassicWrapper extends Object3D {
   }
 
   dispose(force = false) {
+    if (this._distanceCullEvent != null) {
+      emitter.off(EngineEvents.BEFORE_SCENE_RENDER, this._distanceCullEvent);
+      this._distanceCullEvent = null;
+    }
+
     if (this.mixer) {
       this.mixer = null;
     }

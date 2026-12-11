@@ -20,6 +20,21 @@ const AWAY = 1000000;
 
 import Renderer from "../renderer";
 
+import { shadowPassNeedsAllInstances } from "../shadow-refresh";
+
+import { FPS_FLAGS } from "../constants";
+
+/**
+ * True when every instance must stay in the buffers this frame (static shadow
+ * map refresh or mirror pass). One shared rule, see shadowPassNeedsAllInstances.
+ */
+export function isFullShadowRefresh() {
+    return shadowPassNeedsAllInstances();
+}
+
+const _ownSphere = new Sphere();
+const _camWorldPos = new Vector3();
+
 const START_LEVEL = 1;
 
 const MULTIPLE = 25;
@@ -196,7 +211,12 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
         this.getWrapperScale(tempWrapperScale, wrapper);
         this.getWrapperQuaternion(tempWrapperQuat, wrapper);
 
-        target.center.copy(this.originalSphere.center);
+        // FPS fix: centre and radius must come from the SAME sphere. This used
+        // the geometry's own centre (originalSphere) with the radius of the
+        // whole model (opts.boundingSphere -> this.sphere), so the copy-buffer
+        // mesh of a multi-mesh model culled the whole model wrongly. It never
+        // showed because culling was off while shadowMap.autoUpdate was on.
+        target.center.copy(this.sphere.center);
         target.center.x *= tempWrapperScale.x;
         target.center.y *= tempWrapperScale.y;
         target.center.z *= tempWrapperScale.z;
@@ -212,6 +232,99 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
             );
 
         return target;
+    }
+
+    /**
+     * FPS: does this geometry's OWN bounding sphere (originalSphere, computed
+     * from its own vertices) touch the frustum for at least one of the given
+     * instances? The per-instance pass in sort() uses the radius of the whole
+     * model (opts.boundingSphere) and runs only on the copy-buffer geometry,
+     * so every mesh of a large model used to be drawn whenever any part of the
+     * model was in view.
+     */
+    anyWrapperOwnSphereInFrustum(wrappers, frustum, camera = null) {
+        const own = this.originalSphere;
+
+        // pixels per unit of (radius / distance) on screen
+        let pixelScale = 0;
+        let camPosition = null;
+        const maxDistance = FPS_FLAGS.maxDistance;
+        if (camera != null && (maxDistance !== Infinity || FPS_FLAGS.minPixels > 0)) {
+            camPosition = _camWorldPos.setFromMatrixPosition(camera.matrixWorld);
+        }
+        if (FPS_FLAGS.minPixels > 0 && camera != null && camera.isPerspectiveCamera) {
+            pixelScale =
+                (Renderer.domElement.height * 0.5) /
+                Math.tan((camera.fov * Math.PI) / 360);
+        }
+        const minPixels = FPS_FLAGS.minPixels;
+        const minPixelArea = minPixels * minPixels;
+        let pixelArea = 0;
+
+        if (own == null || !(own.radius >= 0)) return true;
+
+        if (this.copyBuffer != null && this.copyBuffer.useUniqueFrustumTestFunction != null) {
+            return true;
+        }
+
+        for (let i = 0; i < wrappers.length; i++) {
+            const wrapper = wrappers[i];
+
+            // custom per-instance test (instanced text: glyphs are placed in
+            // the vertex shader, far from the plane's own bounds). It already
+            // passed in sort(), so the mesh is in view.
+            if (wrapper.customFrustumTest != null) return true;
+
+            this.getWrapperScale(tempWrapperScale, wrapper);
+            this.getWrapperQuaternion(tempWrapperQuat, wrapper);
+
+            _ownSphere.center.copy(own.center);
+            _ownSphere.center.x *= tempWrapperScale.x;
+            _ownSphere.center.y *= tempWrapperScale.y;
+            _ownSphere.center.z *= tempWrapperScale.z;
+            _ownSphere.center.applyQuaternion(tempWrapperQuat);
+            _ownSphere.center.add(wrapper.position);
+
+            _ownSphere.radius =
+                own.radius *
+                Math.max(
+                    Math.abs(tempWrapperScale.x),
+                    Math.abs(tempWrapperScale.y),
+                    Math.abs(tempWrapperScale.z)
+                );
+
+            if (wrapper.dynamicShadow) _ownSphere.radius *= 2;
+
+            if (frustum.intersectsSphere(_ownSphere) == false) continue;
+
+            // optional distance cull (FPS_FLAGS.maxDistance, Infinity = off)
+            if (
+                camPosition != null &&
+                maxDistance !== Infinity &&
+                _ownSphere.center.distanceTo(camPosition) - _ownSphere.radius > maxDistance
+            ) {
+                continue;
+            }
+
+            // optional screen-size cull (FPS_FLAGS.minPixels, 0 = off). The
+            // mesh is drawn or skipped as a whole, so the on-screen area of
+            // all its small in-view instances is summed: a cloud of tiny
+            // particles stays visible while one lone small object is skipped.
+            if (pixelScale > 0) {
+                const d = _ownSphere.center.distanceTo(camPosition);
+                if (d > _ownSphere.radius) {
+                    const px = (_ownSphere.radius / d) * pixelScale;
+                    if (px < minPixels) {
+                        pixelArea += px * px;
+                        if (pixelArea < minPixelArea) continue;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     isWrapperWorldSphereCacheDirty(wrapper) {
@@ -366,6 +479,8 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
         this.radixminZ = Infinity;
         this.radixmaxZ = -Infinity;
 
+        const fullShadowRefresh = isFullShadowRefresh();
+
         let x = 0;
 
         while (x < wrappers.length) {
@@ -395,7 +510,7 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
             }
 
             if (
-                Renderer.shadowMap.autoUpdate ||
+                fullShadowRefresh ||
                 forceView ||
                 this.useFrustumCulling == false
             ) {
@@ -433,7 +548,7 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
                 } else {
                     var scope = this;
 
-                    if (this.isLOD && Renderer.shadowMap.autoUpdate == false) {
+                    if (this.isLOD && !fullShadowRefresh) {
                         scope =
                             this._lods[
                                 Math.min(
@@ -488,7 +603,7 @@ export default class GeometryInstancer extends InstancedBufferGeometry {
 
                 var scope = this;
 
-                if (this.isLOD && Renderer.shadowMap.autoUpdate == false) {
+                if (this.isLOD && !fullShadowRefresh) {
                     scope =
                         this._lods[
                             Math.min(

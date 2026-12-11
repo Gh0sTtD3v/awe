@@ -1415,15 +1415,13 @@ export class GameScript {
 
     this.timeSinceLastBroadcast += dt * 1000;
 
-    while (this.timeSinceLastBroadcast >= NETWORK_TICK_INTERVAL) {
-      this.timeSinceLastBroadcast -= NETWORK_TICK_INTERVAL;
-
+    // At most one update per rendered frame: when a frame takes longer than
+    // the tick interval, extra sends in the same frame would carry the same
+    // position (the server stamps them on receipt), wasting bandwidth and
+    // handing remote clients zero-length interpolation segments.
+    if (this.timeSinceLastBroadcast >= NETWORK_TICK_INTERVAL) {
+      this.timeSinceLastBroadcast %= NETWORK_TICK_INTERVAL;
       this.sendPlayerUpdate();
-
-      if (this.timeSinceLastBroadcast > NETWORK_TICK_INTERVAL * 4) {
-        this.timeSinceLastBroadcast = 0;
-        break;
-      }
     }
   }
 
