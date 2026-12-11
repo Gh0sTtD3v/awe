@@ -110,6 +110,10 @@ export interface InfoState {
   nearSeat: NearSeat | null;
   /** True while the local player is sitting. */
   seated: boolean;
+  /** The Q emote wheel is open. */
+  emoteWheelOpen: boolean;
+  /** Id of the emote the local player is doing (see shared/emotes), or null. */
+  emoting: string | null;
   /** The link to the game server: dropped connections reconnect for a while before giving up. */
   connection: ConnectionStatus;
   /** Why the connection last dropped or closed (WebSocket close code), for diagnosis. */
@@ -146,6 +150,8 @@ export const infoStore = new Store<InfoState>({
   liftPanelOpen: false,
   nearSeat: null,
   seated: false,
+  emoteWheelOpen: false,
+  emoting: null,
   connection: "online",
   closeCode: null,
 });
@@ -313,4 +319,14 @@ export function setNearSeat(nearSeat: NearSeat | null) {
 export function setSeated(seated: boolean) {
   if (infoStore.state.seated === seated) return;
   infoStore.update({ seated });
+}
+
+export function setEmoteWheelOpen(emoteWheelOpen: boolean) {
+  if (infoStore.state.emoteWheelOpen === emoteWheelOpen) return;
+  infoStore.update({ emoteWheelOpen });
+}
+
+export function setEmoting(emoting: string | null) {
+  if (infoStore.state.emoting === emoting) return;
+  infoStore.update({ emoting });
 }

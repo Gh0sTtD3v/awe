@@ -11,6 +11,7 @@ import { ConnectionNotice, ModMessage, RemovedOverlay } from "./moderation-notic
 import { ScreenControls } from "./screen-controls";
 import { LiftControls } from "./lift-controls";
 import { SeatControls } from "./seat-controls";
+import { EmoteWheel } from "./emote-wheel";
 import { VoiceControls } from "./voice-controls";
 import { ChatPanel } from "./chat-panel";
 import { RolePreviewBanner } from "./role-preview-banner";
@@ -76,6 +77,7 @@ function ScreenOverlay() {
       <ScreenControls />
       <LiftControls />
       <SeatControls />
+      <EmoteWheel />
       <MobileControls />
       <ModeNotice />
       <DebugOverlay />
