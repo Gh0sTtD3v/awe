@@ -133,10 +133,10 @@ function ToggleButton({ label, on, onToggle }: { label: string; on: boolean; onT
   );
 }
 
-/** On-screen controls for touch devices: move stick, jump / up / down and the fly toggle (speed is on the moves wheel). */
+/** On-screen controls for touch devices: move stick, jump / up / down, and the fly and fast toggles. */
 export function MobileControls() {
   const isTouch = useTouchScreen();
-  const { started, paused, flying } = useStore(gameStore);
+  const { started, paused, flying, fast } = useStore(gameStore);
   const { self } = useStore(infoStore);
   const mayFly = (self?.permissions ?? []).includes("fly");
   const visible = isTouch && started && !paused;
@@ -161,6 +161,7 @@ export function MobileControls() {
       <div className="fixed bottom-24 right-4 flex flex-col items-end gap-3">
         <div className="flex gap-2">
           {mayFly && <ToggleButton label="Fly" on={flying} onToggle={() => getScript()?.toggleFly()} />}
+          <ToggleButton label="Fast" on={fast} onToggle={() => getScript()?.toggleFast()} />
         </div>
         <div className="flex items-end gap-3">
           {flying && <HoldButton action="down" label="Down" className="h-14 w-14" />}

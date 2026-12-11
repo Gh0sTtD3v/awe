@@ -41,8 +41,6 @@ import {
   setNearLift,
   setNearSeat,
   setSeated,
-  setEmoting,
-  setEmoteWheelOpen,
   type PlayerInfo,
 } from "@/lib/info-store";
 import { getAccessToken } from "@/lib/auth-bridge";
@@ -88,8 +86,6 @@ import { addChatMessage, setChatError, setChatRoom } from "./chat-store";
 import { describeRequirement, gateFromComponent, pointInGate } from "../../shared/gates";
 import { floorsOf, liftAt, liftFromComponent, type LiftDef } from "../../shared/lifts";
 import { seatFromComponent, seatNear, type SeatDef } from "../../shared/seats";
-import { emoteById, type EmoteDef } from "../../shared/emotes";
-import { KamehamehaFx } from "@/lib/kamehameha-fx";
 import { gravityZoneAt, gravityZoneFromComponent, nextSpeed, targetSpeed, type GravityZoneDef } from "../../shared/gravity-zones";
 import { musicZoneFromComponent, type MusicZoneDef } from "../../shared/music-zones";
 import { MusicPlayer } from "@/lib/music-player";
@@ -131,7 +127,7 @@ const GAMEPLAY_INPUTS = {
     interactions: [Interactions.press()],
   },
   // Minecraft-style: Space jumps (and rises while flying), Shift descends,
-  // K toggles flying. Normal / fast speed is picked on the Q wheel.
+  // K toggles flying, J toggles fast.
   Down: {
     type: "button" as const,
     bindings: [
@@ -144,6 +140,11 @@ const GAMEPLAY_INPUTS = {
   ToggleFly: {
     type: "button" as const,
     bindings: [Keyboard.button("KeyK"), Custom.button("fly")],
+    interactions: [Interactions.press()],
+  },
+  ToggleFast: {
+    type: "button" as const,
+    bindings: [Keyboard.button("KeyJ"), Custom.button("fast")],
     interactions: [Interactions.press()],
   },
   // Cinematic mode (X): the camera detaches and flies; +/- set its speed.
@@ -414,16 +415,11 @@ export class GameScript {
   private animStateMachine: ReturnType<typeof createMoverAnimStateMachine> | null = null;
   private controlsActive = false;
   private flying = false;
-  /** Fast speed (walking x1.5, flying x10). Players start fast; the Q wheel switches. */
-  private fast = true;
+  private fast = false;
   /** Set while sitting: where the player stood before, to return to on standing up. */
   private seatedFrom: Vector3 | null = null;
   /** Just sat down: frames left before the hips are measured. */
   private settling: { seat: SeatDef; frames: number; watchUntil: number; tick: number } | null = null;
-  /** Set while doing an emote from the Q wheel; moving or jumping ends it. */
-  private emoting: { emote: EmoteDef; timer: ReturnType<typeof setTimeout> | null } | null = null;
-  /** Kamehameha glow and beam, for every player doing it. */
-  private kamehamehaFx: KamehamehaFx | null = null;
   /** True while a reverse gravity zone is carrying the player (gravity is off). */
   private inGravityZone = false;
   /** Plays and fades the music of music zones. */
@@ -487,7 +483,6 @@ export class GameScript {
       // Text chat: only what arrives while we're here. Nothing is fetched or kept.
       // ...and a bubble over the speaker's head.
       this.chatBubbles = new ChatBubbles(this.space);
-      this.kamehamehaFx = new KamehamehaFx(this.space.scene);
       room.onMessage(CHAT_MESSAGE, (msg: ChatMessage) => {
         addChatMessage(msg);
         this.chatBubbles?.show(msg);
@@ -606,6 +601,7 @@ export class GameScript {
       this.inputs.CameraSlower.onPerformed(() => this.changeCinematicSpeed(-1));
       this.inputs.ToggleUI.onPerformed(() => setUiHidden(!gameStore.state.uiHidden));
       this.inputs.ToggleFly.onPerformed(() => this.toggleFly());
+      this.inputs.ToggleFast.onPerformed(() => this.toggleFast());
 
       this.setActive(false);
 
@@ -677,8 +673,6 @@ export class GameScript {
     this.voice?.dispose();
     this.chatBubbles?.dispose();
     this.chatBubbles = null;
-    this.kamehamehaFx?.dispose();
-    this.kamehamehaFx = null;
     this.voice = null;
     this.playersReplica?.dispose();
     this.playersReplica = null;
@@ -726,7 +720,6 @@ export class GameScript {
       this.animStateMachine?.forceState("idle");
     } else {
       this.standUp();
-      this.stopEmote();
       this.inputs?.disable();
       this.setFlyingState(false);
       this.setCinematic(false);
@@ -754,7 +747,6 @@ export class GameScript {
 
     if (on) {
       this.standUp();
-      this.stopEmote();
       this.cameraBeforeCinematic = {
         position: camera.position.clone(),
         quaternion: camera.quaternion.clone(),
@@ -819,19 +811,14 @@ export class GameScript {
       return;
     }
     this.standUp();
-    this.stopEmote();
     this.setFlyingState(!this.flying);
     showModeNotice(this.flying ? "FLY MODE ON" : "FLY MODE OFF");
   }
 
-  /**
-   * Q wheel: normal or fast speed. It stays until the player picks the other
-   * one. No notice: the wheel's switch and the badge on its button show it.
-   */
-  setSpeed(fast: boolean): void {
-    if (this.fast === fast) return;
-    this.fast = fast;
-    setFast(fast);
+  toggleFast(): void {
+    this.fast = !this.fast;
+    setFast(this.fast);
+    showModeNotice(this.fast ? "FAST MODE ON" : "FAST MODE OFF");
   }
 
   private setFlyingState(on: boolean): void {
@@ -889,22 +876,6 @@ export class GameScript {
       this.cameraRig?.zoom(this.inputs.Zoom.readValue() * 0.1);
       if (Math.hypot(moveDir.x, moveDir.y) > 0.5 || this.inputs.Jump.wasJustPressed) this.standUp();
       return;
-    }
-
-    if (this.emoting) {
-      if (Math.hypot(moveDir.x, moveDir.y) > 0.5 || this.inputs.Jump.wasJustPressed) {
-        // Moving or jumping ends the emote; this step carries on as normal.
-        this.stopEmote();
-      } else {
-        // Standing still (gravity still applies); the camera still orbits.
-        const look = this.inputs.Look.readValue();
-        this.cameraRig?.rotate(look.x, look.y);
-        this.cameraRig?.zoom(this.inputs.Zoom.readValue() * 0.1);
-        this.mover.move(0, 0, SPEED);
-        this.applyGravityZone(dt);
-        this.mover.update(dt);
-        return;
-      }
     }
 
     const boost = this.fast ? (this.flying ? FLY_FAST_BOOST : FAST_BOOST) : 1;
@@ -1025,7 +996,6 @@ export class GameScript {
     this.updateSettling();
     this.playersReplica?.update(dt);
     this.chatBubbles?.update(dt);
-    this.updateKamehamehaFx();
     this.broadcastLocalPlayerState(dt);
     this.syncInfoState(dt);
     this.music.update(this.musicZones(), this.listenerPosition(), dt);
@@ -1132,7 +1102,6 @@ export class GameScript {
     const seat = this.seatInReach();
     if (!seat) return false;
 
-    this.stopEmote();
     this.setFlyingState(false);
     this.seatedFrom = avatar.position.clone();
 
@@ -1203,72 +1172,6 @@ export class GameScript {
       seat.sitAt.y - (lowest - origin.y),
       seat.sitAt.z - (hipsAt.z - origin.z),
     );
-  }
-
-  /**
-   * Q wheel: do an emote where the player stands (sitting on the floor,
-   * dancing, ...). Loops go on until the player moves or jumps; one-shot
-   * moves return to idle by themselves. Other players see it through the
-   * usual animation updates.
-   */
-  playEmote(id: string): boolean {
-    const emote = emoteById(id);
-    const avatar = this.localPlayerAvatar as any;
-    if (!emote || !this.controlsActive || this.cinematicRig || !avatar) return false;
-    this.standUp();
-    this.stopEmote(false);
-    this.setFlyingState(false);
-    avatar.rigidBody?.resetVelocities?.();
-    this.mover?.reset();
-    if (this.animStateMachine) this.animStateMachine.enabled = false;
-    const once = emote.duration != null;
-    avatar.play(emote.clip, {
-      fadeIn: 0.25,
-      stopAll: true,
-      persist: true,
-      reset: true,
-      loop: once ? "once" : "repeat",
-      clampWhenFinished: once,
-    });
-    const timer = once ? setTimeout(() => this.stopEmote(), emote.duration! * 1000) : null;
-    this.emoting = { emote, timer };
-    setEmoting(emote.id);
-    return true;
-  }
-
-  /** End the current emote (back to idle unless `toIdle` is false, e.g. when another emote follows). */
-  stopEmote(toIdle = true): void {
-    const current = this.emoting;
-    if (!current) return;
-    if (current.timer) clearTimeout(current.timer);
-    this.emoting = null;
-    setEmoting(null);
-    if (!toIdle) return;
-    const avatar = this.localPlayerAvatar as any;
-    avatar?.play("idle", { fadeIn: 0.25, stopAll: true, persist: true });
-    if (this.animStateMachine) {
-      this.animStateMachine.enabled = this.controlsActive;
-      this.animStateMachine.forceState("idle");
-    }
-  }
-
-  /** The Q wheel was opened or closed (the UI owns it; kept here for tests and tools). */
-  setEmoteWheel(open: boolean): void {
-    setEmoteWheelOpen(open);
-  }
-
-  /** Glow and beam for everyone doing the Kamehameha. */
-  private updateKamehamehaFx(): void {
-    const fx = this.kamehamehaFx;
-    if (!fx) return;
-    const avatars = new Map<string, any>();
-    if (this.localPlayerAvatar) avatars.set("local", this.localPlayerAvatar);
-    this.room?.state.players.forEach((_p: any, sessionId: string) => {
-      if (sessionId === this.room?.sessionId) return;
-      const remote = this.playersReplica?.getRemoteComponent(sessionId);
-      if (remote) avatars.set(sessionId, remote);
-    });
-    fx.update(avatars);
   }
 
   /** Get up and step back to where the player stood before sitting. */
