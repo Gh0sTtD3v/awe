@@ -231,11 +231,11 @@ export const FPS_FLAGS = {
     instanceCull: true,
     // per-mesh frustum culling with each mesh's own bounds
     meshCull: true,
-    // also skip meshes whose bounding sphere is smaller than this many
-    // pixels on screen (0 = off). Measured as projected radius in drawing-
-    // buffer pixels; 20 px gave -10 to -45 % draws at the XION test spots
-    // with no visible popping.
-    minPixels: 20,
+    // also skip meshes narrower than this many CSS pixels on screen (bounding
+    // sphere diameter, 0 = off). 8 px: only objects you can barely see go.
+    // (The first version used the radius in drawing-buffer pixels at 20,
+    // i.e. objects up to ~40 px wide vanished visibly close to the avatar.)
+    minPixels: 8,
     // distance culling: hide instanced (static) meshes whose own bounding
     // sphere is farther than this many metres from the camera (Infinity = off)
     maxDistance: Infinity,
