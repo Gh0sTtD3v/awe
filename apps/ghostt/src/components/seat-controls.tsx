@@ -7,10 +7,9 @@ import { infoStore } from "../lib/info-store";
 
 const TOGGLE_KEY = "KeyE";
 
-/** Screens and lifts use E too; when one is in reach it keeps the key. */
+/** Lifts use plain E too; when one is in reach it keeps the key. (Screens are Ctrl+E.) */
 function otherUsesKey() {
-  const { nearScreen, nearLift } = infoStore.state;
-  return !!nearScreen?.canControl || !!nearLift;
+  return !!infoStore.state.nearLift;
 }
 
 /**
@@ -22,7 +21,8 @@ export function SeatControls() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== TOGGLE_KEY || e.repeat) return;
+      // Plain E only: Ctrl+E belongs to the screen panel.
+      if (e.code !== TOGGLE_KEY || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
       const el = document.activeElement;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
       const { nearSeat, seated } = infoStore.state;

@@ -16,12 +16,6 @@ function releasePointer() {
   }
 }
 
-/** A screen the player may control keeps E; lifts next to TVs are rare. */
-function screenHasKey() {
-  const { nearScreen } = infoStore.state;
-  return !!nearScreen?.canControl;
-}
-
 function openPanel() {
   setLiftPanelOpen(true);
   releasePointer();
@@ -39,7 +33,8 @@ export function LiftControls() {
       const el = document.activeElement;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
       if (e.code === "Escape") return setLiftPanelOpen(false);
-      if (e.code !== TOGGLE_KEY || !infoStore.state.nearLift || screenHasKey()) return;
+      // Plain E only: Ctrl+E belongs to the screen panel.
+      if (e.code !== TOGGLE_KEY || e.ctrlKey || e.altKey || e.metaKey || !infoStore.state.nearLift) return;
 
       if (infoStore.state.liftPanelOpen) setLiftPanelOpen(false);
       else openPanel();

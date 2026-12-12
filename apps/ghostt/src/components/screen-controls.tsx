@@ -6,6 +6,7 @@ import { getScript } from "../lib/game-script";
 import { infoStore, setScreenPanelOpen, type NearScreen } from "../lib/info-store";
 import type { ScreenAction, ScreenLoop } from "../../shared/screens";
 
+/** Ctrl+E, so it never collides with the plain-E prompts (seats, lifts, interactions). */
 const TOGGLE_KEY = "KeyE";
 
 const LOOP_NEXT: Record<ScreenLoop, ScreenLoop> = { all: "one", one: "off", off: "all" };
@@ -38,7 +39,7 @@ function send(screenId: string, action: ScreenAction) {
 /**
  * Near a video screen: what's playing, and — for players who may control
  * that screen (Control Screens, or access to its apartment's gate) — a panel
- * (E) to pick videos, play, pause, seek and set the volume for everyone.
+ * (Ctrl+E) to pick videos, play, pause, seek and set the volume for everyone.
  * Each screen has its own playlist; the panel is for the one you stand at.
  */
 export function ScreenControls() {
@@ -50,8 +51,10 @@ export function ScreenControls() {
       const el = document.activeElement;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
       if (e.code === "Escape") return setScreenPanelOpen(false);
-      if (e.code !== TOGGLE_KEY || !infoStore.state.nearScreen) return;
+      if (e.code !== TOGGLE_KEY || !e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
       if (!infoStore.state.nearScreen?.canControl) return;
+      // Ctrl+E is the browser's "search" shortcut otherwise.
+      e.preventDefault();
 
       const open = !infoStore.state.screenPanelOpen;
       setScreenPanelOpen(open);
@@ -99,7 +102,7 @@ function NowPlaying({ screen, canControl }: { screen: NearScreen; canControl: bo
           title={`Control ${screen.label}`}
           className="rounded-md border border-white/20 px-2 py-0.5 text-xs hover:bg-white/10"
         >
-          <kbd className="font-mono font-bold">E</kbd>
+          <kbd className="font-mono font-bold">Ctrl E</kbd>
         </button>
       )}
     </div>
