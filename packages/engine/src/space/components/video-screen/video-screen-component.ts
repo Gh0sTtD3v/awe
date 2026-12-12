@@ -174,6 +174,8 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 	private _arrivalAd = -1;
 	/** When this viewer last finished watching an ad here. */
 	private _lastAdAt = -Infinity;
+	/** Video time of the frame last uploaded to the texture (see _refreshVideoFrame). */
+	private _uploadedTime = -1;
 
 	/** @internal */
 	protected async init() {
@@ -387,6 +389,7 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 
 	private _onFrame = (dt: number) => {
 		this._updateLook();
+		this._refreshVideoFrame();
 		this._updateArea();
 
 		this._sinceSync += dt;
@@ -394,6 +397,24 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 		this._sinceSync = 0;
 		this._sync();
 	};
+
+	/**
+	 * Upload the video's current frame when it has moved on. three's
+	 * VideoTexture only refreshes from requestVideoFrameCallback, which
+	 * Chromium browsers don't reliably fire for a video element that isn't in
+	 * the page (ours never is): the picture then only changed every few
+	 * seconds while the video played on.
+	 */
+	private _refreshVideoFrame() {
+		const video = this._video;
+		const texture = this._videoTexture;
+		if (!video || !texture || this._screen?.material.map !== texture) return;
+		if (video.readyState < video.HAVE_CURRENT_DATA) return;
+		const time = video.currentTime;
+		if (time === this._uploadedTime) return;
+		this._uploadedTime = time;
+		texture.needsUpdate = true;
+	}
 
 	/** Enter or leave the playback box. In the studio, draw it instead. */
 	private _updateArea() {
