@@ -904,7 +904,7 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 				`frames dropped=${quality?.droppedVideoFrames ?? "?"}/${quality?.totalVideoFrames ?? "?"} ` +
 				`video=${video.videoWidth}x${video.videoHeight} game fps=${fps.toFixed(0)} ` +
 				`uploads/s=${(uploads / seconds).toFixed(1)} showing=${this._screen?.material.map === this._videoTexture ? "video" : "idle image"} ` +
-				`hasFrame=${this._hasFrame} muted=${video.muted} vol=${video.volume}`,
+				`hasFrame=${this._hasFrame} muted=${video.muted} vol=${video.volume} audio=${this._posAudio?.context.state ?? "not routed"}`,
 		);
 	}
 
