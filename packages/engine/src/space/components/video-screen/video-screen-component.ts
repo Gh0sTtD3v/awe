@@ -80,6 +80,20 @@ function isHls(url: string): boolean {
 }
 
 /** Is `time` inside what the video has already downloaded? */
+/** `?videoDebug` in the address bar: log what each screen's video does (seeks, stalls, rate changes, dropped frames). */
+const VIDEO_DEBUG = typeof location !== "undefined" && new URLSearchParams(location.search).has("videoDebug");
+/** How often (ms) the debug log prints a status line per playing screen. */
+const DEBUG_STATS_MS = 5000;
+
+/** Seconds of video downloaded ahead of the play head. */
+function bufferedAhead(video: HTMLVideoElement): number {
+	const ranges = video.buffered;
+	for (let i = 0; i < ranges.length; i++) {
+		if (video.currentTime >= ranges.start(i) && video.currentTime <= ranges.end(i)) return ranges.end(i) - video.currentTime;
+	}
+	return 0;
+}
+
 function isBuffered(video: HTMLVideoElement, time: number): boolean {
 	const ranges = video.buffered;
 	for (let i = 0; i < ranges.length; i++) {
@@ -176,6 +190,15 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 	private _lastAdAt = -Infinity;
 	/** Video time of the frame last uploaded to the texture (see _refreshVideoFrame). */
 	private _uploadedTime = -1;
+	/** Debug log: frames uploaded by _refreshVideoFrame since the last status line. */
+	private _debugUploads = 0;
+	/** Debug log (`?videoDebug`): frames rendered since the last status line, and when that was. */
+	private _debugFrames = 0;
+	private _debugAt = 0;
+
+	private _log(...args: unknown[]) {
+		if (VIDEO_DEBUG) console.log(`[video-screen ${this.data.id ?? "?"}]`, ...args);
+	}
 
 	/** @internal */
 	protected async init() {
@@ -388,6 +411,7 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 	}
 
 	private _onFrame = (dt: number) => {
+		if (VIDEO_DEBUG) this._debugStats();
 		this._updateLook();
 		this._refreshVideoFrame();
 		this._updateArea();
@@ -414,6 +438,7 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 		if (time === this._uploadedTime) return;
 		this._uploadedTime = time;
 		texture.needsUpdate = true;
+		this._debugUploads++;
 	}
 
 	/** Enter or leave the playback box. In the studio, draw it instead. */
@@ -425,6 +450,7 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 		if (inArea === this._inArea) return;
 
 		this._inArea = inArea;
+		this._log(inArea ? "entered playback box" : "left playback box (unloading)");
 		this._sinceSync = SYNC_INTERVAL;
 		if (inArea) {
 			this._seekPending = true;
@@ -573,8 +599,9 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 	}
 
 	/** Seek, telling the browser exactly where; also marks the start of a (re)load. */
-	private _seek(video: HTMLVideoElement, time: number) {
+	private _seek(video: HTMLVideoElement, time: number, reason: string) {
 		const duration = Number.isFinite(video.duration) ? video.duration : Infinity;
+		this._log(`seek (${reason}) ${video.currentTime.toFixed(2)} -> ${time.toFixed(2)}, buffered: ${isBuffered(video, time)}`);
 		video.currentTime = Math.max(0, Math.min(time, duration - 0.1));
 	}
 
@@ -617,7 +644,7 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 		if (this._seekPending || !this._playback.playing) {
 			this._seekPending = false;
 			video.playbackRate = 1;
-			if (Math.abs(behind) > 0.05) this._seek(video, this._jumpTarget(video, expected));
+			if (Math.abs(behind) > 0.05) this._seek(video, this._jumpTarget(video, expected), "playback changed");
 			return;
 		}
 		// Mid-seek or waiting for data: any further seek would restart the download.
@@ -627,14 +654,14 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 		if (drift > MAX_LAG) {
 			// Hopelessly far off: rejoin live, accepting one more buffer.
 			video.playbackRate = 1;
-			this._seek(video, this._jumpTarget(video, expected));
+			this._seek(video, this._jumpTarget(video, expected), `${behind.toFixed(1)}s off, rejoining live`);
 		}
 		else if (drift > MAX_DRIFT) {
 			// Jump only if the target is already downloaded (instant); otherwise
 			// keep playing and catch up gently rather than stall again.
 			if (isBuffered(video, expected)) {
 				video.playbackRate = 1;
-				this._seek(video, expected);
+				this._seek(video, expected, `${behind.toFixed(1)}s off, target buffered`);
 			}
 			else {
 				video.playbackRate = this._catchUpRate(video, behind);
@@ -663,7 +690,9 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 		const now = performance.now();
 		this._stalls = this._stalls.filter((t) => now - t < STALL_WINDOW_MS);
 		this._stalls.push(now);
+		this._log(`waiting for data at ${this._video?.currentTime.toFixed(2)} (${this._stalls.length} stalls in ${STALL_WINDOW_MS / 1000}s)`);
 		if (this._stalls.length >= STALL_LIMIT && !this._patient) {
+			this._log("patient mode: no more chasing for this video");
 			this._patient = true;
 			if (this._video) this._video.playbackRate = 1;
 		}
@@ -728,6 +757,14 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 			if (this._arrivalAd >= 0) this._endArrivalAd();
 			console.warn(`[video-screen] Can't play ${this._loadedUrl}: it's missing, or the server doesn't allow cross-origin playback.`);
 		});
+
+		if (VIDEO_DEBUG) {
+			for (const type of ["loadstart", "loadedmetadata", "canplay", "playing", "pause", "seeked", "stalled", "ratechange", "ended", "emptied"]) {
+				video.addEventListener(type, () =>
+					this._log(`${type} t=${video.currentTime.toFixed(2)} rate=${video.playbackRate} ready=${video.readyState} ahead=${bufferedAhead(video).toFixed(1)}s`),
+				);
+			}
+		}
 
 		this._video = video;
 		this._videoTexture = new VideoTexture(video);
@@ -842,6 +879,32 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 
 		if (contentAspect > screenAspect) this._screen.scale.set(1, screenAspect / contentAspect, 1);
 		else this._screen.scale.set(contentAspect / screenAspect, 1, 1);
+	}
+
+	/** Debug log: every few seconds, how far off the video is, how much is buffered, and frames dropped. */
+	private _debugStats() {
+		this._debugFrames++;
+		const now = performance.now();
+		if (now - this._debugAt < DEBUG_STATS_MS) return;
+		const seconds = (now - this._debugAt) / 1000;
+		const fps = this._debugAt ? this._debugFrames / seconds : 0;
+		this._debugAt = now;
+		this._debugFrames = 0;
+		const uploads = this._debugUploads;
+		this._debugUploads = 0;
+
+		const video = this._video;
+		if (!video || !this._loadedUrl || !this._inArea) return;
+		const quality = video.getVideoPlaybackQuality?.();
+		const behind = this._arrivalAd >= 0 ? 0 : this._expectedTime() - video.currentTime;
+		this._log(
+			`t=${video.currentTime.toFixed(2)} behind=${behind.toFixed(2)}s rate=${video.playbackRate} ` +
+				`ahead=${bufferedAhead(video).toFixed(1)}s ready=${video.readyState} paused=${video.paused} patient=${this._patient} ` +
+				`frames dropped=${quality?.droppedVideoFrames ?? "?"}/${quality?.totalVideoFrames ?? "?"} ` +
+				`video=${video.videoWidth}x${video.videoHeight} game fps=${fps.toFixed(0)} ` +
+				`uploads/s=${(uploads / seconds).toFixed(1)} showing=${this._screen?.material.map === this._videoTexture ? "video" : "idle image"} ` +
+				`hasFrame=${this._hasFrame} muted=${video.muted} vol=${video.volume}`,
+		);
 	}
 
 	/** @internal */
