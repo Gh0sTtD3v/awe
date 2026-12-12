@@ -354,7 +354,8 @@ function PlayerGroup({ label, color, members }: { label: string; color?: string;
 }
 
 function PlayersTab() {
-  const { players } = useStore(infoStore);
+  const { players, self } = useStore(infoStore);
+  const canSummon = !!self?.permissions.includes("summon");
 
   // Discord-style member list: one group per highest role, highest rank first,
   // then everyone without a role.
@@ -376,6 +377,12 @@ function PlayersTab() {
 
   return (
     <div className="pb-2">
+      {canSummon && (
+        <div className="flex items-center justify-between gap-3 px-5 pb-1 pt-3">
+          <p className="text-[12px] text-white/50">Call everyone in this chunk to you.</p>
+          <ActionButton onClick={() => getScript()?.summonPlayers()}>Summon all</ActionButton>
+        </div>
+      )}
       {groups.map((g) => (
         <PlayerGroup key={`${g.rank}-${g.label}`} label={g.label} color={g.color} members={g.members} />
       ))}

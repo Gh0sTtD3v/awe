@@ -114,6 +114,17 @@ export interface InfoState {
   connection: ConnectionStatus;
   /** Why the connection last dropped or closed (WebSocket close code), for diagnosis. */
   closeCode: number | null;
+  /** Someone in this chunk is calling everyone to them; this player decides. */
+  summonOffer: SummonOffer | null;
+}
+
+export interface SummonOffer {
+  id: number;
+  /** Summoner's name ("" for a guest). */
+  from: string;
+  position: { x: number; y: number; z: number };
+  /** Local time after which it can no longer be accepted. */
+  expiresAt: number;
 }
 
 export type ConnectionStatus = "online" | "reconnecting" | "disconnected";
@@ -148,7 +159,12 @@ export const infoStore = new Store<InfoState>({
   seated: false,
   connection: "online",
   closeCode: null,
+  summonOffer: null,
 });
+
+export function setSummonOffer(summonOffer: SummonOffer | null) {
+  infoStore.update({ summonOffer });
+}
 
 export function setConnection(connection: ConnectionStatus, closeCode?: number) {
   const s = infoStore.state;

@@ -86,6 +86,12 @@ export const PERMISSIONS = [
     description: "Play, pause and change the videos on video screens for everyone.",
   },
   {
+    id: "summon",
+    category: "In-game",
+    label: "Summon Players",
+    description: "Call everyone in your chunk to where you stand. Each player chooses to teleport or ignore it.",
+  },
+  {
     id: "fly",
     category: "In-game",
     label: "Fly",

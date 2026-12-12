@@ -143,6 +143,30 @@ export const MOD_RESULT_MESSAGE = "mod:result";
 export interface ModResultMessage {
   ok: boolean;
   error?: string;
+  /** Shown instead of "Done." when an action succeeds. */
+  message?: string;
+}
+
+// ── Summon ───────────────────────────────────────────────────────────────────
+
+/** Client → server: call everyone in my chunk to me. Needs Summon Players. No payload. */
+export const SUMMON_REQUEST_MESSAGE = "summon:request";
+
+/** Server → client: someone in your chunk is calling everyone to them. */
+export const SUMMON_OFFER_MESSAGE = "summon:offer";
+
+/** How long a summon can be accepted, in ms. */
+export const SUMMON_TTL_MS = 30_000;
+/** Shortest gap between two summons by the same player, in ms. */
+export const SUMMON_COOLDOWN_MS = 15_000;
+
+export interface SummonOfferMessage {
+  /** Unique per room, so a newer summon replaces an older one. */
+  id: number;
+  /** The summoner's name ("" for a guest). */
+  from: string;
+  /** Where the summoner stood when they sent it. */
+  position: { x: number; y: number; z: number };
 }
 
 // ── Video screens ────────────────────────────────────────────────────────────

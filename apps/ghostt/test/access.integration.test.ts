@@ -20,6 +20,9 @@ import {
   SCREEN_REFUSED_MESSAGE,
   SCREEN_STATE_MESSAGE,
   MOD_MUTE_MESSAGE,
+  SUMMON_OFFER_MESSAGE,
+  SUMMON_REQUEST_MESSAGE,
+  type SummonOfferMessage,
   VOICE_CONFIG_MESSAGE,
   VOICE_JOIN_MESSAGE,
   VOICE_PEERS_MESSAGE,
@@ -81,12 +84,13 @@ interface Player {
   voiceConfig: VoiceConfigMessage[];
   voicePeers: VoicePeersMessage[];
   signals: VoiceSignalIn[];
+  offers: SummonOfferMessage[];
   leftWith: number | null;
 }
 
 async function join(token: string, options: Record<string, unknown> = {}): Promise<Player> {
   const room = await new Client(`ws://localhost:${PORT}`).joinOrCreate<GameState>("game", { accessToken: token, ...options });
-  const p: Player = { room, self: [], gates: [], denials: [], results: [], screens: [], refused: [], voiceConfig: [], voicePeers: [], signals: [], leftWith: null };
+  const p: Player = { room, self: [], gates: [], denials: [], results: [], screens: [], refused: [], voiceConfig: [], voicePeers: [], signals: [], offers: [], leftWith: null };
   room.onMessage(VOICE_CONFIG_MESSAGE, (m: VoiceConfigMessage) => p.voiceConfig.push(m));
   room.onMessage(VOICE_PEERS_MESSAGE, (m: VoicePeersMessage) => p.voicePeers.push(m));
   room.onMessage(VOICE_SIGNAL_MESSAGE, (m: VoiceSignalIn) => p.signals.push(m));
@@ -96,6 +100,7 @@ async function join(token: string, options: Record<string, unknown> = {}): Promi
   room.onMessage(GATE_ACCESS_MESSAGE, (m: GateAccessMessage) => p.gates.push(m));
   room.onMessage(CHUNK_DENIED_MESSAGE, (m: ChunkDeniedMessage) => p.denials.push(m));
   room.onMessage(MOD_RESULT_MESSAGE, (m: ModResultMessage) => p.results.push(m));
+  room.onMessage(SUMMON_OFFER_MESSAGE, (m: SummonOfferMessage) => p.offers.push(m));
   room.onLeave((code: number) => {
     p.leftWith = code;
   });
@@ -268,6 +273,43 @@ describe("roles on the game server", () => {
 
     await sleep(150);
     expect(stateOf(guest).x).toBe(0);
+  });
+
+  it("lets players with Summon Players call everyone in their chunk, and nobody else", async () => {
+    const far = await join(GUEST);
+    const plainMod = await join(MOD);
+    try {
+      move(admin, { x: 1, y: 0, z: 1 });
+      move(guest, { x: 0, y: 0, z: 0 });
+      move(far, { x: -10_000, y: 0, z: 0 }); // chunk -1_0_0
+      await until(() => stateOf(admin).x === 1 && stateOf(far).x === -10_000);
+
+      // Without the permission: refused, nobody is called.
+      move(plainMod, { x: 2, y: 0, z: 2 });
+      await until(() => stateOf(plainMod).x === 2);
+      plainMod.room.send(SUMMON_REQUEST_MESSAGE);
+      const refused = await until(() => plainMod.results[0]);
+      expect(refused).toMatchObject({ ok: false });
+      expect(refused.error).toContain("Summon Players");
+
+      // Administrators have every permission: everyone in the same chunk is called to them.
+      const adminResults = admin.results.length;
+      admin.room.send(SUMMON_REQUEST_MESSAGE);
+      const offer = await until(() => guest.offers.at(-1));
+      expect(offer).toMatchObject({ from: "Boss", position: { x: 1, y: 0, z: 1 } });
+      expect(await until(() => admin.results[adminResults])).toMatchObject({ ok: true });
+      await sleep(150);
+      expect(far.offers).toEqual([]);
+      expect(admin.offers).toEqual([]);
+
+      // And not again right away.
+      admin.room.send(SUMMON_REQUEST_MESSAGE);
+      const again = await until(() => admin.results[adminResults + 1]);
+      expect(again.ok).toBe(false);
+      expect(again.error).toMatch(/summon again in \d+s/);
+    } finally {
+      for (const p of [far, plainMod]) await p.room.leave().catch(() => {});
+    }
   });
 
   it("shows everyone each player's username and picture, and follows profile edits", async () => {

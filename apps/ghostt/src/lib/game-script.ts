@@ -38,6 +38,7 @@ import {
   setRemoved,
   setConnection,
   showModMessage,
+  setSummonOffer,
   setNearLift,
   setNearSeat,
   setSeated,
@@ -66,6 +67,10 @@ import {
   MOD_MUTE_MESSAGE,
   VOICE_BROADCAST_MESSAGE,
   MOD_RESULT_MESSAGE,
+  SUMMON_OFFER_MESSAGE,
+  SUMMON_REQUEST_MESSAGE,
+  SUMMON_TTL_MS,
+  type SummonOfferMessage,
   PLAYER_UPDATE_MESSAGE,
   TELEPORT_FX_MESSAGE,
   type TeleportFxMessage,
@@ -477,7 +482,11 @@ export class GameScript {
         void this.leaveRestricted(msg.exit, msg.title, msg.roles.join(", "), "chunk", "server");
       });
       room.onMessage(MOD_RESULT_MESSAGE, (msg: ModResultMessage) => {
-        showModMessage(msg.ok ? "Done." : (msg.error ?? "Refused."));
+        showModMessage(msg.ok ? (msg.message ?? "Done.") : (msg.error ?? "Refused."));
+      });
+      // Someone in our chunk is calling everyone over: a newer summon replaces an older one.
+      room.onMessage(SUMMON_OFFER_MESSAGE, (msg: SummonOfferMessage) => {
+        setSummonOffer({ ...msg, expiresAt: Date.now() + SUMMON_TTL_MS });
       });
 
       // Text chat: only what arrives while we're here. Nothing is fetched or kept.
@@ -1311,6 +1320,19 @@ export class GameScript {
 
   banPlayer(sessionId: string): void {
     this.room?.send(MOD_BAN_MESSAGE, { sessionId });
+  }
+
+  /** Call everyone in this chunk to where we stand. The server checks Summon Players. */
+  summonPlayers(): void {
+    this.room?.send(SUMMON_REQUEST_MESSAGE);
+  }
+
+  /** Answer the pending summon: teleport to the summoner's spot, or just dismiss it. */
+  async answerSummon(accept: boolean): Promise<void> {
+    const offer = infoStore.state.summonOffer;
+    setSummonOffer(null);
+    if (!accept || !offer || Date.now() > offer.expiresAt) return;
+    await this.travelTo(offer.position);
   }
 
   /** Voice chat. `joinVoice` must run from a click (microphone and audio need a user gesture). */

@@ -48,6 +48,10 @@ import {
   SCREEN_STATE_MESSAGE,
   isScreenDurationMessage,
   MOD_MUTE_MESSAGE,
+  SUMMON_REQUEST_MESSAGE,
+  SUMMON_OFFER_MESSAGE,
+  SUMMON_COOLDOWN_MS,
+  type SummonOfferMessage,
   VOICE_CONFIG_MESSAGE,
   VOICE_JOIN_MESSAGE,
   VOICE_BROADCAST_MESSAGE,
@@ -127,6 +131,8 @@ interface GateSession {
   lastAuthUpdateAt: number;
   /** Last relayed teleport effect, to rate-limit spam. */
   lastTeleportFxAt: number;
+  /** Last summon sent by this player, for the cooldown. */
+  lastSummonAt: number;
   pendingToken: string | null;
   authTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -184,6 +190,7 @@ export class GameRoom extends Room<{ state: GameState }> {
   private chatRooms = new Map<string, ZoneDef | null>();
   private chatBuckets = new Map<string, { tokens: number; at: number }>();
   private chatId = 0;
+  private summonId = 0;
 
   onCreate() {
     this.setPatchRate(NETWORK_TICK_INTERVAL);
@@ -345,6 +352,8 @@ export class GameRoom extends Room<{ state: GameState }> {
       if (isChatSendMessage(payload)) this.sendChat(client, payload.channel, payload.text);
     },
 
+    [SUMMON_REQUEST_MESSAGE]: (client: Client) => this.summon(client),
+
     [MOD_MUTE_MESSAGE]: (client: Client, payload: unknown) => {
       if (isModMuteMessage(payload)) this.muteInVoice(client, payload.sessionId, payload.muted);
     },
@@ -406,6 +415,7 @@ export class GameRoom extends Room<{ state: GameState }> {
       lastDeniedAt: 0,
       lastAuthUpdateAt: 0,
       lastTeleportFxAt: 0,
+      lastSummonAt: 0,
       pendingToken: null,
       authTimer: null,
     });
@@ -741,6 +751,43 @@ export class GameRoom extends Room<{ state: GameState }> {
    * Kick or ban another player. Same hierarchy as the studio: you need the
    * permission and must outrank the target; nobody can act on the owner.
    */
+  /**
+   * Call everyone in the summoner's chunk to where the summoner stands. Each
+   * of them gets a prompt and decides; accepting is an ordinary teleport, so
+   * gates and members-only chunks still apply.
+   */
+  private summon(client: Client) {
+    const reply = (msg: ModResultMessage) => client.send(MOD_RESULT_MESSAGE, msg);
+
+    const actor = this.sessions.get(client.sessionId);
+    const player = this.state.players.get(client.sessionId);
+    if (!actor || !player) return;
+    if (!hasPermission(actor.roles, "summon")) {
+      return reply({ ok: false, error: "You need the Summon Players permission." });
+    }
+    const at = actor.lastAccepted;
+    if (!at) return reply({ ok: false, error: "Move a step first, then summon." });
+
+    const now = Date.now();
+    const wait = actor.lastSummonAt + SUMMON_COOLDOWN_MS - now;
+    if (wait > 0) return reply({ ok: false, error: `You can summon again in ${Math.ceil(wait / 1000)}s.` });
+
+    const chunk = posToChunkKey(at);
+    const offer: SummonOfferMessage = { id: ++this.summonId, from: player.name, position: { ...at } };
+    let count = 0;
+    for (const other of this.clients) {
+      if (other.sessionId === client.sessionId) continue;
+      const pos = this.sessions.get(other.sessionId)?.lastAccepted;
+      if (!pos || posToChunkKey(pos) !== chunk) continue;
+      other.send(SUMMON_OFFER_MESSAGE, offer);
+      count++;
+    }
+
+    if (count === 0) return reply({ ok: false, error: "Nobody else is in this chunk." });
+    actor.lastSummonAt = now;
+    reply({ ok: true, message: `Summoned ${count} ${count === 1 ? "player" : "players"}.` });
+  }
+
   private async moderate(client: Client, targetSessionId: string, action: "kick" | "ban") {
     const reply = (msg: ModResultMessage) => client.send(MOD_RESULT_MESSAGE, msg);
 
