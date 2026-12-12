@@ -27,6 +27,7 @@ export async function connectToRoom(
   const client = new Client(gameServerUrl());
   room = await client.joinOrCreate<GameState>("game", { accessToken, ...(previewRole ? { previewRole } : {}) });
   guardReconnection(room);
+  leaveOnPageClose(room);
   return room;
 }
 
@@ -111,4 +112,22 @@ export function disconnectFromRoom() {
 
 export function getRoom(): Room<any, GameState> | null {
   return room;
+}
+
+/**
+ * Closing or reloading the tab drops the socket without a goodbye, which the
+ * server can't tell apart from a weak signal: it kept the player in the world
+ * for the whole reconnect window (a ghost copy per reload, still in voice).
+ * Leave properly instead, so the server lets them go at once.
+ */
+function leaveOnPageClose(r: Room<any, GameState>) {
+  const onPageHide = (e: PageTransitionEvent) => {
+    // Kept in the back/forward cache: the page may come back and reconnect.
+    if (e.persisted) return;
+    window.removeEventListener("pagehide", onPageHide);
+    if (room === r) room = null;
+    void r.leave(true).catch(() => {});
+  };
+  window.addEventListener("pagehide", onPageHide);
+  r.onLeave(() => window.removeEventListener("pagehide", onPageHide));
 }

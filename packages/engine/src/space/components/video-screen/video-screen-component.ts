@@ -197,7 +197,8 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 	private _debugAt = 0;
 
 	private _log(...args: unknown[]) {
-		if (VIDEO_DEBUG) console.log(`[video-screen ${this.data.id ?? "?"}]`, ...args);
+		// warn, not log: production builds strip console.log (next.config.ts removeConsole).
+		if (VIDEO_DEBUG) console.warn(`[video-screen ${this.data.id ?? "?"}]`, ...args);
 	}
 
 	/** @internal */
