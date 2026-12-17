@@ -351,18 +351,50 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
 }
 
 /** Drag anywhere on the world to turn the preview. */
+/** A flick counts as a swipe: at least this far (px)... */
+const SWIPE_MIN_PX = 50;
+/** ...within this long (ms)... */
+const SWIPE_MAX_MS = 350;
+/** ...and mostly sideways (horizontal travel over vertical). */
+const SWIPE_RATIO = 1.5;
+
 function TurnSurface() {
-  const last = useRef<{ id: number; x: number } | null>(null);
-  const end = () => {
+  const last = useRef<{
+    id: number;
+    x: number;
+    startX: number;
+    startY: number;
+    startAt: number;
+    touch: boolean;
+  } | null>(null);
+  const end = (e: React.PointerEvent, cancelled: boolean) => {
+    const drag = last.current;
     last.current = null;
     picker()?.drag(0, false);
+    if (!drag || drag.id !== e.pointerId || cancelled || !drag.touch) return;
+
+    // Touch screens: a quick sideways flick browses, like a carousel
+    // (swipe left for the next avatar). A slow drag only turns the preview.
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const quick = performance.now() - drag.startAt <= SWIPE_MAX_MS;
+    if (quick && Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) >= Math.abs(dy) * SWIPE_RATIO) {
+      picker()?.step(dx < 0 ? 1 : -1);
+    }
   };
   return (
     <div
       className="fixed inset-0 z-[44] cursor-grab active:cursor-grabbing"
       style={{ touchAction: "none" }}
       onPointerDown={(e) => {
-        last.current = { id: e.pointerId, x: e.clientX };
+        last.current = {
+          id: e.pointerId,
+          x: e.clientX,
+          startX: e.clientX,
+          startY: e.clientY,
+          startAt: performance.now(),
+          touch: e.pointerType === "touch" || e.pointerType === "pen",
+        };
         e.currentTarget.setPointerCapture(e.pointerId);
         picker()?.drag(0, true);
       }}
@@ -371,8 +403,8 @@ function TurnSurface() {
         picker()?.drag(e.clientX - last.current.x, true);
         last.current.x = e.clientX;
       }}
-      onPointerUp={end}
-      onPointerCancel={end}
+      onPointerUp={(e) => end(e, false)}
+      onPointerCancel={(e) => end(e, true)}
     />
   );
 }
