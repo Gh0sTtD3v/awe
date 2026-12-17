@@ -29,9 +29,7 @@ import { DisposePipelinesMeshes } from "../../utils/dispose";
 
 import Pipeline from "../../pipeline";
 
-import { IS_EDIT_MODE, MERGE_STATIC_MODELS } from "../../constants";
-
-import { mergeStaticMeshes } from "./merge-static-meshes";
+import { IS_EDIT_MODE } from "../../constants";
 
 const tempBox = new Box3();
 
@@ -245,30 +243,6 @@ export class ModelFactory {
 
     if (collisionNode != null) {
       res.scene.remove(collisionNode);
-    }
-
-    // FPS: one draw per look and area instead of one per glTF primitive.
-    // Not in the editor (pieces stay separate there), not for models with
-    // LODs, not when every piece is forced transparent (sorted per piece).
-    if (
-      MERGE_STATIC_MODELS &&
-      IS_EDIT_MODE == false &&
-      gatherLODs.length == 0 &&
-      data.mergeMeshes !== false &&
-      data.useTransparency !== true
-    ) {
-      const pieces = res.scene.children.filter((child) => child.isMesh);
-      for (const piece of pieces) {
-        if (piece.geometry.attributes.normal == null) {
-          piece.geometry.computeVertexNormals();
-        }
-      }
-      const merged = mergeStaticMeshes(pieces);
-      if (merged !== pieces) {
-        const others = res.scene.children.filter((child) => !child.isMesh);
-        res.scene.remove(...res.scene.children);
-        res.scene.add(...merged, ...others);
-      }
     }
 
     i = 0;

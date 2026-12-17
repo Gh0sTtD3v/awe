@@ -373,9 +373,6 @@ export function previewRoleFromUrl(): string | null {
 // How often (ms) to push player/chunk snapshots to the info UI store.
 const INFO_SYNC_INTERVAL = 200;
 
-// How often (ms) the gravity and music zone lists are re-read from the world.
-const DEFS_REFRESH_MS = 500;
-
 // After landing at an exit, server denials for positions sent before the
 // teleport can still be in flight. Ignore those for this long; walking back
 // into the gate is still caught at once by the local sensor.
@@ -950,28 +947,12 @@ export class GameScript {
 
   /** Reverse gravity zones in the loaded chunks. */
   private gravityZones(): GravityZoneDef[] {
-    return this.cachedDefs("gravity-zone", gravityZoneFromComponent);
-  }
-
-  private defsCache = new Map<string, { at: number; defs: unknown[] }>();
-
-  /**
-   * The parsed definitions of one component type, rebuilt at most every
-   * DEFS_REFRESH_MS. Gravity and music zones are read every physics step and
-   * every frame; re-parsing them each time made garbage for nothing, while
-   * zones only change when chunks stream in or out.
-   */
-  private cachedDefs<T>(type: string, parse: (data: any) => T | null): T[] {
-    const now = performance.now();
-    const hit = this.defsCache.get(type);
-    if (hit && now - hit.at < DEFS_REFRESH_MS) return hit.defs as T[];
-    const defs: T[] = [];
-    for (const c of this.space?.components.byType(type) ?? []) {
-      const def = parse(worldData(c));
-      if (def) defs.push(def);
+    const out: GravityZoneDef[] = [];
+    for (const c of this.space?.components.byType("gravity-zone") ?? []) {
+      const zone = gravityZoneFromComponent(worldData(c));
+      if (zone) out.push(zone);
     }
-    this.defsCache.set(type, { at: now, defs });
-    return defs;
+    return out;
   }
 
   /**
@@ -1036,7 +1017,12 @@ export class GameScript {
 
   /** Music zones (with a file) in the loaded chunks. */
   private musicZones(): MusicZoneDef[] {
-    return this.cachedDefs("music-zone", musicZoneFromComponent);
+    const out: MusicZoneDef[] = [];
+    for (const c of this.space?.components.byType("music-zone") ?? []) {
+      const zone = musicZoneFromComponent(worldData(c));
+      if (zone) out.push(zone);
+    }
+    return out;
   }
 
   /** Where music is heard from: the avatar's head, or the free camera in cinematic mode. */
