@@ -251,6 +251,14 @@ export const FPS_FLAGS = {
     // default: at 60 m the zen-garden yoga people visibly vanished from the
     // plaza view, for only ~2-4 ms of CPU.
     animMaxDistance: Infinity,
+    // animated models: hide parts whose bounding sphere is smaller than this
+    // many pixels on screen, like minPixels for static ones (0 = off). The
+    // XION lobby had ~200 of its ~380 on-screen animated parts under 40 px.
+    animMinPixels: 40,
+    // animated models: don't run the animation while none of the model's
+    // parts is on screen (it catches up when one comes back), and run it at
+    // a third of the frame rate while every visible part is small.
+    animOffscreenPause: true,
 };
 
 if (FRONT_END) {

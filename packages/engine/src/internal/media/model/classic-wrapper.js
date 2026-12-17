@@ -14,6 +14,8 @@ import { EngineEvents } from "../../engine-events";
 import { disposeThreeResources } from "../../utils/dispose";
 import { buildCollisionMeshFromScene } from "./build-collision-mesh";
 import Scene from "../../scene";
+import Camera from "../../../camera";
+import Renderer from "../../renderer";
 
 const _cullCamPos = new Vector3();
 
@@ -31,9 +33,16 @@ function measureCullSphere(item) {
   }
 
   sphere.applyMatrix4(mesh.matrixWorld);
+  // the part's own size, for the on-screen size test
+  item.size = sphere.radius;
   // animated parts move a little around their measured pose
   sphere.radius += 2;
 }
+
+/** Below this on-screen size (px) every visible part counts as "small". */
+const ANIM_SMALL_PIXELS = 80;
+/** While all visible parts are small, animate on every Nth frame only. */
+const ANIM_SMALL_EVERY = 3;
 
 /**
  * three.js draws a transparent DoubleSide material in two passes (back faces,
@@ -149,16 +158,26 @@ export default class ClassicWrapper extends Object3D {
   }
 
   /**
-   * FPS: distance culling for the meshes of animated models
-   * (FPS_FLAGS.animMaxDistance, Infinity = off). Each mesh gets a world
-   * bounding sphere measured once with its current pose (skinned meshes
-   * include the bones), plus a 2 m margin for the animation.
+   * FPS: culling for the meshes of animated models, with the main camera.
+   * - distance (FPS_FLAGS.animMaxDistance, Infinity = off)
+   * - on-screen size (FPS_FLAGS.animMinPixels, 0 = off)
+   * - and it notes whether any part is on screen, so update() can pause the
+   *   animation while none is (FPS_FLAGS.animOffscreenPause).
+   * Each mesh gets a world bounding sphere measured once with its current
+   * pose (skinned meshes include the bones), plus a 2 m margin for the
+   * animation; moving the model measures again.
    */
   _distanceCull(scene, camera) {
     const maxDistance = FPS_FLAGS.animMaxDistance;
+    const minPixels = FPS_FLAGS.animMinPixels > 0 ? FPS_FLAGS.animMinPixels : 0;
+    const pause = FPS_FLAGS.animOffscreenPause === true;
+    const active = maxDistance !== Infinity || minPixels > 0 || pause;
+
+    // Only the main view decides (not envmap / reflection captures).
+    if (camera == null || camera !== Camera.current) return;
 
     if (this._cullMeshes == null) {
-      if (maxDistance === Infinity) return;
+      if (!active) return;
 
       this._cullMeshes = [];
       this.gltf.scene.traverse((child) => {
@@ -171,17 +190,20 @@ export default class ClassicWrapper extends Object3D {
 
     const list = this._cullMeshes;
 
-    if (maxDistance === Infinity) {
+    if (!active) {
       for (let i = 0; i < list.length; i++) {
         if (list[i].hidden) {
           list[i].mesh.visible = true;
           list[i].hidden = false;
         }
       }
+      this._onScreen = true;
+      this._small = false;
+      this._catchUp();
       return;
     }
 
-    if (camera == null || this.parent == null) return;
+    if (this.parent == null) return;
 
     // measure the spheres once, on the first frame the flag is on. A per-frame
     // refresh (skinned computeBoundingSphere walks every vertex through its
@@ -193,19 +215,54 @@ export default class ClassicWrapper extends Object3D {
 
     _cullCamPos.setFromMatrixPosition(camera.matrixWorld);
 
+    const frustum = Camera._frustum;
+    let pixelScale = 0;
+    if (minPixels > 0 && camera.isPerspectiveCamera && Renderer.domElement) {
+      pixelScale =
+        (Renderer.domElement.height * 0.5) / Math.tan((camera.fov * Math.PI) / 360);
+    }
+
+    let onScreen = false;
+    let small = true;
+
     for (let i = 0; i < list.length; i++) {
       const item = list[i];
-      const far =
-        item.sphere.center.distanceTo(_cullCamPos) - item.sphere.radius >
-        maxDistance;
+      const distance = item.sphere.center.distanceTo(_cullCamPos);
+      const far = distance - item.sphere.radius > maxDistance;
+      let px = Infinity;
+      if (pixelScale > 0 && distance > item.sphere.radius) {
+        px = (item.size / distance) * pixelScale;
+      }
+      const hide = far || px < minPixels;
 
-      if (far && item.mesh.visible) {
+      if (hide && item.mesh.visible) {
         item.mesh.visible = false;
         item.hidden = true;
-      } else if (!far && item.hidden) {
+      } else if (!hide && item.hidden) {
         item.mesh.visible = true;
         item.hidden = false;
       }
+
+      if (!hide && item.mesh.visible && frustum.intersectsSphere(item.sphere)) {
+        onScreen = true;
+        if (px >= ANIM_SMALL_PIXELS) small = false;
+      }
+    }
+
+    this._onScreen = onScreen || !pause;
+    this._small = pause && onScreen && small;
+
+    // Coming back on screen: bring the pose up to date before this render.
+    if (this._onScreen) this._catchUp();
+  }
+
+  /** Applies the animation time skipped while paused or throttled. */
+  _catchUp() {
+    if (this._pendingDelta > 0 && this.mixer) {
+      const delta = this._pendingDelta;
+      this._pendingDelta = 0;
+      this._skipped = 0;
+      this.mixer.update(delta);
     }
   }
 
@@ -247,6 +304,18 @@ export default class ClassicWrapper extends Object3D {
   }
 
   updateCoords(position, quaternion, scale) {
+    // the culling spheres were measured where the model was
+    if (
+      this._cullMeshes != null &&
+      !(
+        this.position.equals(position) &&
+        this.quaternion.equals(quaternion) &&
+        this.scale.equals(scale)
+      )
+    ) {
+      this._cullStamp = -Infinity;
+    }
+
     this.position.copy(position);
 
     this.quaternion.copy(quaternion);
@@ -263,6 +332,27 @@ export default class ClassicWrapper extends Object3D {
   }
 
   update(delta) {
+    // FPS: off screen, the animation waits (and catches up when it comes
+    // back); while every visible part is small it runs on every Nth frame.
+    if (this._onScreen === false) {
+      this._pendingDelta = (this._pendingDelta ?? 0) + delta;
+      return;
+    }
+    if (this._small === true) {
+      this._pendingDelta = (this._pendingDelta ?? 0) + delta;
+      this._skipped = (this._skipped ?? 0) + 1;
+      if (this._skipped < ANIM_SMALL_EVERY) return;
+      delta = this._pendingDelta;
+      this._pendingDelta = 0;
+      this._skipped = 0;
+      this.mixer.update(delta);
+      return;
+    }
+    if (this._pendingDelta > 0) {
+      delta += this._pendingDelta;
+      this._pendingDelta = 0;
+      this._skipped = 0;
+    }
     this.mixer.update(delta);
   }
 
