@@ -5,6 +5,21 @@ import { useStore } from "@/hooks/use-store";
 import { useTouchScreen } from "@/hooks/use-touch-screen";
 import { getScript } from "../lib/game-script";
 import { avatarStore, pickerOrder } from "../lib/avatar-store";
+
+/** Whole seconds left on the avatar change cooldown (0 when ready), ticking while it runs. */
+function useCooldownSeconds(): number {
+  const { cooldownUntil } = useStore(avatarStore);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) return;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= cooldownUntil) clearInterval(timer);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [cooldownUntil]);
+  return Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+}
 import type { AvatarCatalogEntry, AvatarUnlockLabels } from "../../shared/avatar-catalog";
 
 const TOGGLE_KEY = "KeyP";
@@ -96,6 +111,8 @@ function PickerOverlay() {
   const staged = index >= 0 ? order[index] : null;
   const locked = !!staged && !unlocked[staged.id];
   const wearing = state.stagedId === currentId;
+  const cooldown = useCooldownSeconds();
+  const coolingDown = cooldown > 0 && !locked && !wearing;
 
   return (
     <>
@@ -167,8 +184,8 @@ function PickerOverlay() {
           <HoverButton
             delay={0}
             primary
-            disabled={locked || wearing || state.loading}
-            label={locked ? "Locked" : "Equip this avatar"}
+            disabled={locked || wearing || state.loading || coolingDown}
+            label={locked ? "Locked" : coolingDown ? `Equip again in ${cooldown} seconds` : "Equip this avatar"}
             onClick={() => picker()?.confirm()}
           >
             {locked ? (
@@ -177,6 +194,8 @@ function PickerOverlay() {
               </>
             ) : wearing ? (
               "Equipped"
+            ) : coolingDown ? (
+              <span className="tabular-nums">Wait {cooldown}s</span>
             ) : (
               <>
                 {!isTouch && <Kbd dark>Enter</Kbd>}

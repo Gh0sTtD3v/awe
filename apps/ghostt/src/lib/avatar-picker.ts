@@ -12,7 +12,14 @@ import { avatarOrDefault } from "../../shared/avatar-catalog";
 import { AVATAR_SELECT_MESSAGE, type AvatarSelectMessage } from "../../shared/messages";
 import { AvatarHologram } from "./avatar-hologram";
 import { AvatarMist } from "./avatar-mist";
-import { avatarStore, pickerOrder, rememberAvatar, updatePicker } from "./avatar-store";
+import {
+  avatarCooldownLeft,
+  avatarStore,
+  pickerOrder,
+  rememberAvatar,
+  startAvatarCooldown,
+  updatePicker,
+} from "./avatar-store";
 
 /**
  * Framing, as multiples of the preview's height: camera distance, eye height
@@ -169,7 +176,10 @@ export class AvatarPicker {
     const { unlocked, currentId } = avatarStore.state;
     if (!this.isOpen || !this.host || !unlocked[stagedId]) return false;
     if (stagedId !== currentId) {
+      // Cooling down after the last change: the button says how long.
+      if (avatarCooldownLeft() > 0) return false;
       this.host.room.send(AVATAR_SELECT_MESSAGE, { avatarId: stagedId } satisfies AvatarSelectMessage);
+      startAvatarCooldown();
     }
     rememberAvatar(stagedId);
     this.close();

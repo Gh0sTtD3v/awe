@@ -11,6 +11,8 @@ interface AvatarState {
   unlocked: Record<string, boolean>;
   /** The avatar the server says we wear. */
   currentId: string;
+  /** No new avatar until this time (ms since epoch): the cooldown after a change. */
+  cooldownUntil: number;
   picker: {
     open: boolean;
     /** Shown on the staging avatar; nothing is sent until "Use". */
@@ -26,6 +28,7 @@ export const avatarStore = new Store<AvatarState>({
   catalog: [],
   unlocked: {},
   currentId: DEFAULT_AVATAR_ID,
+  cooldownUntil: 0,
   picker: { open: false, stagedId: DEFAULT_AVATAR_ID, loading: false, error: null },
 });
 
@@ -35,6 +38,19 @@ export function setAvatarCatalog(catalog: AvatarCatalogEntry[], unlocked: Record
 
 export function setCurrentAvatar(currentId: string) {
   if (avatarStore.state.currentId !== currentId) avatarStore.update({ currentId });
+}
+
+/** How long the Equip button rests after equipping, so nobody spams avatar changes. */
+export const EQUIP_COOLDOWN_MS = 5000;
+
+/** Rest the Equip button for {@link EQUIP_COOLDOWN_MS}. */
+export function startAvatarCooldown() {
+  avatarStore.update({ cooldownUntil: Date.now() + EQUIP_COOLDOWN_MS });
+}
+
+/** Milliseconds until another avatar may be equipped (0 when ready). */
+export function avatarCooldownLeft(): number {
+  return Math.max(0, avatarStore.state.cooldownUntil - Date.now());
 }
 
 export function updatePicker(picker: Partial<AvatarState["picker"]>) {
