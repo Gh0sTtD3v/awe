@@ -49,6 +49,7 @@ import { ScreenSync } from "@/lib/screen-sync";
 import { VoiceClient } from "@/lib/voice-client";
 import { ChatBubbles } from "@/lib/chat-bubbles";
 import { AvatarPicker } from "@/lib/avatar-picker";
+import { SmokeBomb } from "@/lib/smoke-bomb";
 import { avatarStore, rememberedAvatar, setAvatarCatalog, setCurrentAvatar } from "@/lib/avatar-store";
 import { DEFAULT_AVATAR, findAvatar } from "../../shared/avatar-catalog";
 import { connectToRoom, disconnectFromRoom, isRoomConnected } from "@/multiplayer/client";
@@ -440,6 +441,8 @@ export class GameScript {
   private music = new MusicPlayer();
   /** The avatar picker (P): a local preview; only "Use" reaches the server. */
   private avatarPicker = new AvatarPicker();
+  /** Smoke bombs still blowing away, from players changing avatar. */
+  private smokeBombs: SmokeBomb[] = [];
   /** True while the picker has the controls and camera. */
   private pickerOpen = false;
 
@@ -557,6 +560,7 @@ export class GameScript {
         PLAYER_AVATAR_TEMPLATE,
         // Until the catalog arrives everyone wears the template (the default avatar).
         (vrmId) => findAvatar(avatarStore.state.catalog, vrmId) ?? findAvatar(avatarStore.state.catalog, DEFAULT_AVATAR.id),
+        (avatar) => this.playSmokeBomb(avatar),
       );
       this.playersReplica.init();
 
@@ -706,6 +710,8 @@ export class GameScript {
 
   dispose() {
     this.avatarPicker.dispose();
+    for (const bomb of this.smokeBombs) bomb.dispose();
+    this.smokeBombs = [];
     this.pickerOpen = false;
 
     // Disconnect from multiplayer
@@ -791,6 +797,21 @@ export class GameScript {
 
   closeAvatarPicker(): void {
     this.avatarPicker.close();
+  }
+
+  /** A player changed avatar: a puff of smoke around them as the new one appears. */
+  private playSmokeBomb(avatar: AvatarComponent): void {
+    const parent = avatar.parent;
+    if (!parent) return;
+    let height = 1.8;
+    try {
+      const measured = avatar.getDimensions().y;
+      if (Number.isFinite(measured) && measured > 0.3) height = Math.min(measured, 6);
+    } catch {
+      // Not measurable yet: keep the default.
+    }
+    const at = avatar.position;
+    this.smokeBombs.push(new SmokeBomb(parent, { x: at.x, y: at.y, z: at.z }, height));
   }
 
   /** The picker's handle on the game: it drives the camera while open. */
@@ -1082,6 +1103,11 @@ export class GameScript {
     this.updateSettling();
     this.playersReplica?.update(dt);
     this.avatarPicker.update(dt);
+    this.smokeBombs = this.smokeBombs.filter((bomb) => {
+      if (bomb.update(dt)) return true;
+      bomb.dispose();
+      return false;
+    });
     this.chatBubbles?.update(dt);
     this.broadcastLocalPlayerState(dt);
     this.syncInfoState(dt);

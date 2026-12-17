@@ -30,6 +30,54 @@ import { Assets } from "../../../internal/resources/assets";
 import { Color } from "three";
 import { VisualPluginRegistry } from "../visual-plugin-registry";
 
+/**
+ * Make a CPU-animated avatar model unseen while it keeps animating: its
+ * materials stop drawing colour and depth (hiding the meshes would also stop
+ * the animation, which only runs while they render, and opacity is ignored by
+ * opaque materials). Each model is its own copy, so its materials are its own.
+ * Returns a function that puts the look back.
+ */
+function hideModel(model: any): () => void {
+  const kept: { material: any; colorWrite: boolean; depthWrite: boolean }[] = [];
+  model?.traverse?.((child: any) => {
+    if (!child.isMesh) return;
+    const materials = Array.isArray(child.material) ? child.material : [child.material];
+    for (const material of materials) {
+      if (!material || kept.some((k) => k.material === material)) continue;
+      kept.push({ material, colorWrite: material.colorWrite, depthWrite: material.depthWrite });
+      material.colorWrite = false;
+      material.depthWrite = false;
+    }
+  });
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    for (const k of kept) {
+      k.material.colorWrite = k.colorWrite;
+      k.material.depthWrite = k.depthWrite;
+    }
+  };
+}
+
+const nextFrame = () =>
+  new Promise<void>((resolve) =>
+    typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => resolve()) : setTimeout(resolve, 16)
+  );
+
+/** How long a new model may take to start animating before it is shown anyway (ms). */
+const SWAP_REVEAL_TIMEOUT_MS = 1500;
+
+/** Resolves once `model`'s animation has run a couple of frames (or after a timeout). */
+async function whenAnimating(model: any): Promise<void> {
+  const start = performance.now();
+  let animatedFrames = 0;
+  while (performance.now() - start < SWAP_REVEAL_TIMEOUT_MS) {
+    await nextFrame();
+    if ((model?.mixer?.time ?? 0) > 0 && ++animatedFrames >= 2) return;
+  }
+}
+
 
 /**
  * @public
@@ -215,8 +263,12 @@ export class AvatarComponent extends Component3D<AvatarComponentData> {
       // _getUrl picks the compressed model when the device supports it,
       // the same as on first load.
       const avatar = this._avatar;
+      // The outgoing model disappears at once; the new one stays unseen until
+      // it is animating, so nobody sees it pop in T-posed.
+      const outgoing = avatar?.vrm?.highQualityMeshes;
+      const showOutgoing = hideModel(outgoing);
       this._vrmUpdate = this._updateVRM(this._getUrl())
-        .then(() => {
+        .then(async () => {
           if (this._disposed) {
             // Removed while the model was loading: the loader has already put
             // it in the scene, so take it out again.
@@ -224,11 +276,24 @@ export class AvatarComponent extends Component3D<AvatarComponentData> {
             meshes?.parent?.remove(meshes);
             return;
           }
+          const incoming = avatar?.vrm?.highQualityMeshes;
+          if (incoming === outgoing) {
+            showOutgoing();
+            return;
+          }
+          const showIncoming = hideModel(incoming);
           // Settings applied before the swap (opacity above all) landed on the
           // old model: give them to the new one.
           this._updateSettings();
+          await whenAnimating(incoming);
+          showIncoming();
+          // The old model is put away by the engine; it gets its look back.
+          showOutgoing();
         })
-        .catch((err) => console.warn("[Avatar] Model swap failed:", err));
+        .catch((err) => {
+          showOutgoing();
+          console.warn("[Avatar] Model swap failed:", err);
+        });
     }
 
     if (opts.prev.renderMode !== this.data.renderMode) {
