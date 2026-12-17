@@ -223,8 +223,15 @@ if (FRONT_END) {
 // not on every frame just because renderer.shadowMap.autoUpdate is on.
 export const STATIC_SHADOW_LIGHTS = new Set<any>();
 
+// FPS: merge the pieces of static (instanced) models that look the same into
+// one mesh per area at load time (see merge-static-meshes.ts). Read when a
+// model loads; `?mergemodels=false` turns it off for A/B checks.
+export const MERGE_STATIC_MODELS = conf.mergemodels !== false;
+
 // FPS A/B switches (window.__FPS_FLAGS in the browser console).
 export const FPS_FLAGS = {
+    // read-only here: see MERGE_STATIC_MODELS (`?mergemodels=false`)
+    mergeModels: MERGE_STATIC_MODELS,
     // skip the water reflection pass when the water plane cannot be seen
     waterSkip: true,
     // per-instance frustum culling also while real-time shadows are on
