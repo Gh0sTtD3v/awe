@@ -234,8 +234,9 @@ export const FPS_FLAGS = {
     // also skip meshes whose bounding sphere is smaller than this many
     // pixels on screen (0 = off). Measured as projected radius in drawing-
     // buffer pixels; 20 px gave -10 to -45 % draws at the XION test spots
-    // with no visible popping.
-    minPixels: 20,
+    // with no visible popping. 40 px: 1,069 -> 733 draws and 6.2 -> 4.7 ms
+    // CPU per frame at the XION spawn, still no visible change there.
+    minPixels: 40,
     // distance culling: hide instanced (static) meshes whose own bounding
     // sphere is farther than this many metres from the camera (Infinity = off)
     maxDistance: Infinity,
