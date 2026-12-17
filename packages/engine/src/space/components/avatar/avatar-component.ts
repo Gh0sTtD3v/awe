@@ -95,8 +95,6 @@ export class AvatarComponent extends Component3D<AvatarComponentData> {
   private _modeChangeList = [];
 
   private _updateVRMPromise: any = null;
-  /** Set once destroyed, so a model that finishes loading afterwards is dropped. */
-  private _disposed = false;
 
   private _avatar: AvatarWrapper = null;
 
@@ -107,9 +105,6 @@ export class AvatarComponent extends Component3D<AvatarComponentData> {
   private _factory: AvatarFactory = null;
 
   private _currentUrl: string = null;
-
-  /** The model swap in progress (or the last one), for {@link whenVRMReady}. */
-  private _vrmUpdate: Promise<void> = Promise.resolve();
 
   private _renderMode: RenderMode = null;
 
@@ -208,27 +203,9 @@ export class AvatarComponent extends Component3D<AvatarComponentData> {
 
     if (opts.isProgress) return;
 
-    if (
-      opts.prev.url !== this.data.url ||
-      opts.prev.urlCompressed !== this.data.urlCompressed
-    ) {
-      // _getUrl picks the compressed model when the device supports it,
-      // the same as on first load.
-      const avatar = this._avatar;
-      this._vrmUpdate = this._updateVRM(this._getUrl())
-        .then(() => {
-          if (this._disposed) {
-            // Removed while the model was loading: the loader has already put
-            // it in the scene, so take it out again.
-            const meshes = avatar?.vrm?.highQualityMeshes;
-            meshes?.parent?.remove(meshes);
-            return;
-          }
-          // Settings applied before the swap (opacity above all) landed on the
-          // old model: give them to the new one.
-          this._updateSettings();
-        })
-        .catch((err) => console.warn("[Avatar] Model swap failed:", err));
+    if (opts.prev.url !== this.data.url) {
+      //
+      this._updateVRM(this.data.url);
     }
 
     if (opts.prev.renderMode !== this.data.renderMode) {
@@ -331,7 +308,6 @@ export class AvatarComponent extends Component3D<AvatarComponentData> {
   /** @internal */
   protected dispose() {
     //
-    this._disposed = true;
     this._removeEvents();
 
     VRMAnimation.off("setAnimationJSON", this._animationListUpdated);
@@ -673,15 +649,6 @@ export class AvatarComponent extends Component3D<AvatarComponentData> {
 
   get vrmUrl() {
     return this._currentUrl;
-  }
-
-  /**
-   * Resolves once the model swap started by the latest `url` /
-   * `urlCompressed` change has finished loading (or failed). Resolves at once
-   * when no swap is in progress.
-   */
-  whenVRMReady(): Promise<void> {
-    return this._vrmUpdate;
   }
 
   getDimensions() {

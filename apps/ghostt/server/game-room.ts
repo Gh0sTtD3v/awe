@@ -78,21 +78,7 @@ import {
   type ChatMessage,
   type ChatRefusedMessage,
   type ChatRoomMessage,
-  AVATAR_CATALOG_MESSAGE,
-  AVATAR_CHANGE_MIN_INTERVAL_MS,
-  AVATAR_REFUSED_MESSAGE,
-  AVATAR_SELECT_MESSAGE,
-  isAvatarSelectMessage,
-  type AvatarCatalogMessage,
-  type AvatarRefusedMessage,
 } from "../shared/messages";
-import {
-  DEFAULT_AVATAR_ID,
-  avatarUnlockLabels,
-  describeAvatarAccess,
-  findAvatar,
-  mayWearAvatar,
-} from "../shared/avatar-catalog";
 import { WORLD_CHANNEL, channelOf, zoneAt, type ZoneDef } from "../shared/zones";
 import { mayControlScreen, parseScreenControl, type ScreenState } from "../shared/screens";
 import { NETWORK_TICK_INTERVAL } from "../shared/network-constants";
@@ -147,12 +133,6 @@ interface GateSession {
   lastTeleportFxAt: number;
   /** Last summon sent by this player, for the cooldown. */
   lastSummonAt: number;
-  /** avatarId → may wear. Missing means no (only the default is assumed). */
-  avatarAccess: Record<string, boolean>;
-  /** Last accepted avatar change, to rate-limit spam. */
-  lastAvatarChangeAt: number;
-  /** The avatar asked for on joining, applied as soon as the player may wear it. */
-  requestedAvatar: string | null;
   pendingToken: string | null;
   authTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -180,12 +160,6 @@ export function getGateRegistry(): GateRegistry {
 
 function rankOf(access: ResolvedAccess): number {
   return access.isOwner ? OWNER_ROLE_POSITION : access.topPosition;
-}
-
-/** The avatar id remembered by the client, from join options: a short string, or null. */
-function requestedAvatarOf(options: any): string | null {
-  const id = options?.avatarId;
-  return typeof id === "string" && id.length > 0 && id.length <= 64 ? id : null;
 }
 
 /** A role id from join options: a short string, or null. */
@@ -380,10 +354,6 @@ export class GameRoom extends Room<{ state: GameState }> {
 
     [SUMMON_REQUEST_MESSAGE]: (client: Client) => this.summon(client),
 
-    [AVATAR_SELECT_MESSAGE]: (client: Client, payload: unknown) => {
-      if (isAvatarSelectMessage(payload)) this.selectAvatar(client, payload.avatarId);
-    },
-
     [MOD_MUTE_MESSAGE]: (client: Client, payload: unknown) => {
       if (isModMuteMessage(payload)) this.muteInVoice(client, payload.sessionId, payload.muted);
     },
@@ -430,7 +400,7 @@ export class GameRoom extends Room<{ state: GameState }> {
     player.avatar = avatar;
   }
 
-  async onJoin(client: Client, options?: any) {
+  async onJoin(client: Client) {
     const player = new PlayerState();
     player.sessionId = client.sessionId;
     player.updatedAt = Date.now();
@@ -446,9 +416,6 @@ export class GameRoom extends Room<{ state: GameState }> {
       lastAuthUpdateAt: 0,
       lastTeleportFxAt: 0,
       lastSummonAt: 0,
-      avatarAccess: { [DEFAULT_AVATAR_ID]: true },
-      lastAvatarChangeAt: 0,
-      requestedAvatar: requestedAvatarOf(options),
       pendingToken: null,
       authTimer: null,
     });
@@ -537,35 +504,19 @@ export class GameRoom extends Room<{ state: GameState }> {
     // Administrators pass every gate, Discord-style.
     const bypass = hasPermission(roles, "administrator");
     const gates = this.gates.all();
-    const avatars = this.gates.avatars();
-    const [entries, avatarEntries] = await Promise.all([
-      Promise.all(
-        gates.map(
-          async (gate) =>
-            [gate.id, bypass || (await identityMeetsRequirement(session.identity, gate.requirement))] as const,
-        ),
+    const entries = await Promise.all(
+      gates.map(
+        async (gate) =>
+          [gate.id, bypass || (await identityMeetsRequirement(session.identity, gate.requirement))] as const,
       ),
-      Promise.all(
-        avatars.map(
-          async (avatar) =>
-            [
-              avatar.id,
-              await mayWearAvatar(avatar, { administrator: bypass, roleIds: roles.roleIds }, (requirement) =>
-                identityMeetsRequirement(session.identity, requirement),
-              ),
-            ] as const,
-        ),
-      ),
-    ]);
+    );
 
     // The client may have left while holdings were being looked up.
     if (this.sessions.get(client.sessionId) !== session) return;
 
     session.roles = roles;
     session.access = Object.fromEntries(entries);
-    session.avatarAccess = Object.fromEntries(avatarEntries);
     this.showRole(client.sessionId, roles, data);
-    this.sendAvatarCatalog(client, session, data);
 
     client.send(GATE_ACCESS_MESSAGE, { access: session.access } satisfies GateAccessMessage);
     client.send(ACCESS_SELF_MESSAGE, {
@@ -584,57 +535,6 @@ export class GameRoom extends Room<{ state: GameState }> {
           }
         : null,
     } satisfies AccessSelfMessage);
-  }
-
-  /**
-   * Tell the player which avatars there are and which they may wear. Puts
-   * them back in the default if they lost the right to theirs (sold the
-   * token, role taken away, avatar removed from the catalog), and applies the
-   * avatar they asked for on joining once.
-   */
-  private sendAvatarCatalog(client: Client, session: GateSession, data: AccessData) {
-    const roleName = (id: string) =>
-      id === EVERYONE_ROLE_ID ? "@everyone" : (data.roles.find((r) => r.id === id)?.name ?? id);
-    client.send(AVATAR_CATALOG_MESSAGE, {
-      avatars: this.gates.avatars().map((avatar) => ({
-        ...avatar,
-        accessLabel: describeAvatarAccess(avatar, roleName),
-        unlock: avatarUnlockLabels(avatar, roleName),
-      })),
-      unlocked: session.avatarAccess,
-    } satisfies AvatarCatalogMessage);
-
-    const player = this.state.players.get(client.sessionId);
-    if (!player) return;
-    if (player.vrm !== DEFAULT_AVATAR_ID && !session.avatarAccess[player.vrm]) player.vrm = DEFAULT_AVATAR_ID;
-
-    // Kept until it can be applied: a token-gated pick applies after a late sign-in.
-    const requested = session.requestedAvatar;
-    if (requested && session.avatarAccess[requested]) {
-      player.vrm = requested;
-      session.requestedAvatar = null;
-    }
-  }
-
-  private selectAvatar(client: Client, avatarId: string) {
-    const session = this.sessions.get(client.sessionId);
-    const player = this.state.players.get(client.sessionId);
-    if (!session || !player) return;
-
-    const refuse = (error: string) =>
-      client.send(AVATAR_REFUSED_MESSAGE, { avatarId, error } satisfies AvatarRefusedMessage);
-
-    if (!findAvatar(this.gates.avatars(), avatarId)) return refuse("That avatar doesn't exist.");
-    if (!session.avatarAccess[avatarId]) return refuse("You haven't unlocked that avatar.");
-    if (player.vrm === avatarId) return;
-
-    const now = Date.now();
-    if (now - session.lastAvatarChangeAt < AVATAR_CHANGE_MIN_INTERVAL_MS) {
-      return refuse("You're changing avatars too fast.");
-    }
-    session.lastAvatarChangeAt = now;
-    session.requestedAvatar = null;
-    player.vrm = avatarId;
   }
 
   /** Put the player's highest role on their public state, for the Players list. */

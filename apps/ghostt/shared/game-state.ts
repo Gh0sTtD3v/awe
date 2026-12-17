@@ -1,5 +1,4 @@
 import { MapSchema, Schema, type } from "@colyseus/schema";
-import { DEFAULT_AVATAR_ID } from "./avatar-catalog";
 
 export class PlayerState extends Schema {
   @type("string") sessionId: string = "";
@@ -7,8 +6,6 @@ export class PlayerState extends Schema {
   @type("string") name: string = "";
   /** Profile picture URL. Empty when there's none. */
   @type("string") avatar: string = "";
-  /** Avatar catalog id of the 3D model worn (see shared/avatar-catalog.ts). */
-  @type("string") vrm: string = DEFAULT_AVATAR_ID;
   @type("float32") x: number = 0;
   @type("float32") y: number = 0;
   @type("float32") z: number = 0;

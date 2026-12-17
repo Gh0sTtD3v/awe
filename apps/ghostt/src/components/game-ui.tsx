@@ -17,8 +17,6 @@ import { ChatPanel } from "./chat-panel";
 import { RolePreviewBanner } from "./role-preview-banner";
 import { MobileControls, MOBILE_STICK_CLEARANCE } from "./mobile-controls";
 import { DebugOverlay } from "./debug-overlay";
-import { AvatarPicker } from "./avatar-picker";
-import { avatarStore } from "../lib/avatar-store";
 import { useTouchScreen } from "@/hooks/use-touch-screen";
 
 function StartScreen() {
@@ -73,7 +71,6 @@ function ModeNotice() {
 function ScreenOverlay() {
   const state = useStore(gameStore);
   const isTouch = useTouchScreen();
-  const pickerOpen = useStore(avatarStore).picker.open;
   if (!state.started) return null;
   return (
     <>
@@ -81,18 +78,12 @@ function ScreenOverlay() {
       <LiftControls />
       <SeatControls />
       <MobileControls />
-      <AvatarPicker />
       <ModeNotice />
       <DebugOverlay />
       {/* Bottom-left column: chat sits on top of the voice controls, whatever their size.
-          On touch screens it moves up to make room for the move stick, and
-          steps aside while the avatar picker fills the bottom of the screen.
-          Hidden, not unmounted: a half-typed message and voice carry on.
-          z-45: above the picker's drag-to-turn surface (44), so it stays usable. */}
+          On touch screens it moves up to make room for the move stick. */}
       <div
-        className={`pointer-events-none fixed bottom-6 left-6 z-[45] flex flex-col items-start gap-2 ${
-          pickerOpen ? (isTouch ? "hidden" : "max-sm:hidden") : ""
-        }`}
+        className="pointer-events-none fixed bottom-6 left-6 z-40 flex flex-col items-start gap-2"
         style={isTouch ? { bottom: MOBILE_STICK_CLEARANCE } : undefined}
       >
         <ChatPanel />

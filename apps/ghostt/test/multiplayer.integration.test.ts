@@ -11,13 +11,12 @@ import {
   type PlayersReplica,
 } from "../src/multiplayer/players-replica";
 import { GameState, PlayerState } from "../shared/game-state";
-import { AVATAR_SELECT_MESSAGE, PLAYER_UPDATE_MESSAGE } from "../shared/messages";
+import { PLAYER_UPDATE_MESSAGE } from "../shared/messages";
 
 interface FakeAvatar {
   id: string;
   destroy: ReturnType<typeof vi.fn>;
   play: ReturnType<typeof vi.fn>;
-  setData: ReturnType<typeof vi.fn>;
   data: {
     animation: string;
   };
@@ -66,7 +65,6 @@ function createMockSpace() {
     const avatar: FakeAvatar = {
       id: config.id,
       destroy: vi.fn(),
-      setData: vi.fn(),
       play: vi.fn((animation: string, opts?: { persist?: boolean }) => {
         if (opts?.persist) {
           avatar.data.animation = animation;
@@ -234,10 +232,7 @@ async function stopServer(child: ChildProcess | null): Promise<void> {
   await once(child, "exit");
 }
 
-async function connectSession(
-  withReplica = true,
-  modelFor?: Parameters<typeof createPlayersReplica>[3],
-): Promise<TestSession> {
+async function connectSession(withReplica = true): Promise<TestSession> {
   const client = new Client(`ws://127.0.0.1:${port}`);
   const room = await client.joinOrCreate<GameState>("game", {});
 
@@ -247,7 +242,6 @@ async function connectSession(
         room,
         mockSpace.space as any,
         playerAvatarTemplate as any,
-        modelFor,
       )
     : null;
   replica?.init();
@@ -335,31 +329,6 @@ describe("multiplayer integration", () => {
     await waitFor(() => {
       expect(remoteAvatar.destroy).toHaveBeenCalledTimes(1);
       expect(getPlayer(sessionA.room, remoteAvatar.id.replace("player-", ""))).toBeUndefined();
-    });
-  });
-
-  it("swaps a player's model for everyone when they pick another avatar", async () => {
-    const modelFor = (id: string) => ({ url: `https://example.com/${id}.glb`, urlCompressed: null });
-    const sessionA = await connectSession(true, modelFor);
-    const sessionB = await connectSession(false);
-
-    const remoteAvatar = await waitFor(() => {
-      const avatar = sessionA.mockSpace?.avatars.find(
-        (candidate) => candidate.id === `player-${sessionB.room.sessionId}`,
-      );
-      expect(avatar).toBeDefined();
-      return avatar as FakeAvatar;
-    });
-    // Spawned in the default avatar, from the catalog.
-    expect(sessionA.mockSpace?.createComponent).toHaveBeenCalledWith(
-      expect.objectContaining({ id: remoteAvatar.id, url: "https://example.com/sunshine.glb" }),
-    );
-
-    // "pepe" is open to everyone in the world's catalog.
-    sessionB.room.send(AVATAR_SELECT_MESSAGE, { avatarId: "pepe" });
-
-    await waitFor(() => {
-      expect(remoteAvatar.setData).toHaveBeenCalledWith({ url: "https://example.com/pepe.glb", urlCompressed: undefined });
     });
   });
 
