@@ -379,7 +379,7 @@ function PlayersTab() {
     <div className="pb-2">
       {canSummon && (
         <div className="flex items-center justify-between gap-3 px-5 pb-1 pt-3">
-          <p className="text-[12px] text-white/50">Call everyone in this chunk to you.</p>
+          <p className="text-[12px] text-white/50">Call everyone in this plot to you.</p>
           <ActionButton onClick={() => getScript()?.summonPlayers()}>Summon all</ActionButton>
         </div>
       )}

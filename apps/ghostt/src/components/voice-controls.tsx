@@ -76,7 +76,7 @@ export function VoiceControls() {
           <div className="truncate">{status}</div>
           <div className="text-xs text-white/50">
             {live && !room
-              ? `Live to ${connected} in this chunk`
+              ? `Live to ${connected} in this plot`
               : room
               ? connected === 0
                 ? `Only you in ${room.label}`
@@ -133,7 +133,7 @@ export function VoiceControls() {
               <span className="rounded bg-white/25 px-1 font-semibold">LIVE</span> Stop broadcast
             </>
           ) : (
-            "Go live to chunk"
+            "Go live to plot"
           )}
         </button>
       )}

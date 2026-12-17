@@ -666,6 +666,11 @@ export class GameScript {
         await this.travelTo(origin, { fx: false });
       }
 
+      // The camera rig was set up (and then paused) before the move above,
+      // so it is still looking at where the avatar first appeared. Put it
+      // straight behind the avatar at the spawn, rather than gliding over.
+      this.cameraRig?.reset();
+
       await reveal();
       // Beam in on the spawn portal once the world is visible.
       void playTeleportFx(playerAvatar, "in");

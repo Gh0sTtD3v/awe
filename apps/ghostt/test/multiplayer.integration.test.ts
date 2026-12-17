@@ -1,4 +1,5 @@
 import net from "node:net";
+import { createRequire } from "node:module";
 import { once } from "node:events";
 import { spawn, type ChildProcess } from "node:child_process";
 import { dirname, resolve } from "node:path";
@@ -40,7 +41,7 @@ interface TestSession {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const exampleRoot = resolve(__dirname, "..");
 const testServerPath = resolve(exampleRoot, "test/support/test-server.ts");
-const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+const tsxCli = createRequire(import.meta.url).resolve("tsx/cli");
 const playerAvatarTemplate = {
   type: "avatar",
   id: "player-template",
@@ -158,8 +159,10 @@ async function getFreePort(): Promise<number> {
 async function startServer(): Promise<ChildProcess> {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(
-      pnpmCommand,
-      ["exec", "tsx", testServerPath],
+      // tsx straight through node: no pnpm.cmd, which Windows can't spawn
+      // without a shell (and killing the shell would leave the server running).
+      process.execPath,
+      [tsxCli, testServerPath],
       {
         cwd: exampleRoot,
         env: {
