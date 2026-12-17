@@ -3,6 +3,7 @@ import path from "node:path";
 import { gateFromComponent, pointInGate, type GateDef } from "../shared/gates";
 import { screenFromComponent, type ScreenDef } from "../shared/screens";
 import { zoneFromComponent, type ZoneDef } from "../shared/zones";
+import { parseAvatarCatalog, type AvatarEntry } from "../shared/avatar-catalog";
 import { withWorldTransforms } from "@oncyberio/world-config";
 
 /**
@@ -41,6 +42,17 @@ function eachComponent(dataDir: string, visit: (component: unknown) => void) {
   }
 
   for (const component of Object.values(withWorldTransforms(all))) visit(component);
+}
+
+/**
+ * The avatars players may wear, from `avatar-catalog.json`: just the default
+ * when the file is missing, null when it can't be read (e.g. half-saved).
+ */
+export function loadAvatarCatalog(dataDir = getDataDir()): AvatarEntry[] | null {
+  const file = path.join(dataDir, "avatar-catalog.json");
+  if (!fs.existsSync(file)) return parseAvatarCatalog([]);
+  const json = readJson(file);
+  return Array.isArray(json) ? parseAvatarCatalog(json) : null;
 }
 
 /** All gates found in `static-scene.json` and `chunks/*.json` under `dataDir`. */
@@ -147,6 +159,7 @@ export class GateRegistry {
   private chunkRules = new Map<string, ChunkRule>();
   private screenDefs = new Map<string, ScreenDef>();
   private chatZones: ZoneDef[] = [];
+  private avatarCatalog: AvatarEntry[] = parseAvatarCatalog([]);
   private watchers: fs.FSWatcher[] = [];
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<() => void>();
@@ -192,6 +205,17 @@ export class GateRegistry {
     return [...gateZones, ...this.chatZones];
   }
 
+  /** The avatar catalog: the default avatar first. */
+  avatars(): readonly AvatarEntry[] {
+    return this.avatarCatalog;
+  }
+
+  /** Replace the avatar catalog directly. Used by tests. */
+  setAvatars(avatars: AvatarEntry[]): void {
+    this.avatarCatalog = avatars;
+    this.listeners.forEach((fn) => fn());
+  }
+
   /** Replace the gate list (and optionally chunk rules, screens and chat zones) directly. Used by tests. */
   set(
     gates: GateDef[],
@@ -207,9 +231,12 @@ export class GateRegistry {
   }
 
   reload(): void {
+    const avatars = loadAvatarCatalog(this.dataDir);
+    if (avatars) this.avatarCatalog = avatars;
+    else console.warn("[Avatars] Can't read avatar-catalog.json; keeping the previous catalog.");
     this.set(loadGates(this.dataDir), loadChunkRules(this.dataDir), loadScreens(this.dataDir), loadChatZones(this.dataDir));
     console.log(
-      `[Gates] ${this.gates.length} token gate(s), ${this.chunkRules.size} members-only chunk(s), ${this.screenDefs.size} video screen(s), ${this.chatZones.length} chat zone(s) loaded`,
+      `[Gates] ${this.gates.length} token gate(s), ${this.chunkRules.size} members-only chunk(s), ${this.screenDefs.size} video screen(s), ${this.chatZones.length} chat zone(s), ${this.avatarCatalog.length} avatar(s) loaded`,
     );
   }
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useStore } from "@/hooks/use-store";
 import { getScript } from "../lib/game-script";
 import { infoStore } from "../lib/info-store";
+import { avatarStore } from "../lib/avatar-store";
 import {
   chatStore,
   closeChat,
@@ -60,7 +61,8 @@ export function ChatPanel() {
   // Enter opens the chat from anywhere in the game.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || chatStore.state.open || isTyping()) return;
+      // In the avatar picker Enter means "Use".
+      if (e.key !== "Enter" || chatStore.state.open || isTyping() || avatarStore.state.picker.open) return;
       e.preventDefault();
       openChat();
       releasePointer();

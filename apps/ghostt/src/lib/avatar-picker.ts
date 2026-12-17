@@ -1,0 +1,300 @@
+/**
+ * The avatar picker (P): a local-only "staging" avatar stands where the player
+ * is, wrapped in mist, with the camera in front of it. Browsing swaps the
+ * staging model only; nothing reaches the server until "Use". Closing puts
+ * everything back as it was.
+ */
+
+import type { Room } from "@colyseus/sdk";
+import { Camera, type AvatarComponent, type Space } from "@oncyberio/engine";
+import { Quaternion, Vector3 } from "three";
+import { avatarOrDefault } from "../../shared/avatar-catalog";
+import { AVATAR_SELECT_MESSAGE, type AvatarSelectMessage } from "../../shared/messages";
+import { AvatarMist } from "./avatar-mist";
+import { avatarStore, pickerOrder, rememberAvatar, updatePicker } from "./avatar-store";
+
+/**
+ * Framing, as multiples of the preview's height: camera distance, eye height
+ * and the point looked at. Avatars differ a lot in size, so it is measured.
+ */
+const CAMERA_DISTANCE = 1.55;
+const CAMERA_HEIGHT = 0.62;
+const LOOK_HEIGHT = 0.5;
+/** Used until the preview can be measured. */
+const FALLBACK_HEIGHT = 1.8;
+/** VRMs face the opposite way to the angle the mover uses. */
+const MODEL_FORWARD = Math.PI;
+/** How fast the camera eases into place (per second). */
+const CAMERA_EASE = 6;
+/** Radians of turn per pixel dragged. */
+const DRAG_TURN = 0.01;
+/** Idle preview slowly turns back to face the camera after a drag (per second). */
+const TURN_BACK = 1.5;
+
+const cameraTarget = new Vector3();
+
+export interface AvatarPickerHost {
+  space: Space;
+  room: Room<any>;
+  /** The real player avatar. */
+  player: AvatarComponent;
+  /** Hand the controls and camera over to the picker, or take them back. */
+  setControlsSuspended(suspended: boolean): void;
+}
+
+type Opacity = { setData?: (data: Record<string, unknown>) => void };
+
+function setOpacity(avatar: Opacity, value: number) {
+  try {
+    avatar.setData?.({ opacity: value });
+  } catch {
+    // Destroyed.
+  }
+}
+
+export class AvatarPicker {
+  private stage: AvatarComponent | null = null;
+  private mist: AvatarMist | null = null;
+  /** Mists still fading out after a close. */
+  private fading: AvatarMist[] = [];
+  private host: AvatarPickerHost | null = null;
+  /** Bumped on every open/close, so a slow open can tell it was cancelled. */
+  private session = 0;
+  /** The model on (or being loaded onto) the staging avatar. */
+  private shownId: string | null = null;
+  private swapping = false;
+  private savedCamera: { position: Vector3; quaternion: Quaternion } | null = null;
+  private facing = 0;
+  /** Height of the preview model (m). */
+  private height = FALLBACK_HEIGHT;
+  private turn = 0;
+  private dragging = false;
+  private prefetched = new Set<string>();
+
+  get isOpen(): boolean {
+    return avatarStore.state.picker.open;
+  }
+
+  async open(host: AvatarPickerHost): Promise<void> {
+    if (this.isOpen) return;
+    const session = ++this.session;
+    this.host = host;
+
+    const { player, space } = host;
+    const currentId = avatarStore.state.currentId;
+    updatePicker({ open: true, stagedId: currentId, loading: true, error: null });
+
+    host.setControlsSuspended(true);
+    try {
+      document.exitPointerLock();
+    } catch {
+      // ignore
+    }
+
+    const camera = Camera.current;
+    this.savedCamera = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
+
+    // Face the preview towards where the camera was, so it turns to the player.
+    const at = player.position;
+    this.facing = Math.atan2(camera.position.x - at.x, camera.position.z - at.z);
+    this.turn = 0;
+
+    this.mist = new AvatarMist();
+    if (player.parent) this.mist.place(player.parent, at);
+
+    const entry = avatarOrDefault(avatarStore.state.catalog, currentId);
+    const stage = (await space.components.create({
+      type: "avatar",
+      // One per opening: a slow load from a previous opening may still be in flight.
+      id: `avatar-picker-stage-${session}`,
+      name: "Avatar preview",
+      url: entry.url,
+      urlCompressed: entry.urlCompressed ?? undefined,
+      position: { x: at.x, y: at.y, z: at.z },
+      rotation: { x: 0, y: this.facing + MODEL_FORWARD, z: 0 },
+      scale: { x: 1, y: 1, z: 1 },
+      animation: "idle",
+      useCpuAnimation: true,
+      awaitAvatarLoading: true,
+      opacity: 1,
+      text: "",
+      picture: "",
+    } as any)) as unknown as AvatarComponent;
+
+    if (session !== this.session) {
+      stage.destroy();
+      return;
+    }
+    this.stage = stage;
+    this.shownId = entry.id;
+    stage.play("idle", { fadeIn: 0, stopAll: true, persist: true });
+    this.measure();
+    // The real avatar stays where it is (others still see it), just not for us.
+    setOpacity(player as Opacity, 0);
+    updatePicker({ loading: false });
+    this.mist.setLoading(false);
+    this.swapToStaged();
+    this.prefetchAround(avatarStore.state.picker.stagedId);
+  }
+
+  /** Show `id` on the preview. Sends nothing. */
+  preview(id: string): void {
+    if (!this.isOpen || !avatarStore.state.catalog.some((a) => a.id === id)) return;
+    updatePicker({ stagedId: id, error: null });
+    this.swapToStaged();
+    this.prefetchAround(id);
+  }
+
+  /** Move the selection along the strip: -1 left, +1 right. */
+  step(delta: number): void {
+    const order = pickerOrder(avatarStore.state);
+    if (!order.length) return;
+    const index = order.findIndex((a) => a.id === avatarStore.state.picker.stagedId);
+    const next = order[(Math.max(0, index) + delta + order.length) % order.length];
+    this.preview(next.id);
+  }
+
+  /** Turn the preview by a drag of `dx` pixels. */
+  drag(dx: number, active: boolean): void {
+    this.dragging = active;
+    this.turn += dx * DRAG_TURN;
+  }
+
+  /** Wear the staged avatar: the only thing that talks to the server. */
+  confirm(): boolean {
+    const { stagedId } = avatarStore.state.picker;
+    const { unlocked, currentId } = avatarStore.state;
+    if (!this.isOpen || !this.host || !unlocked[stagedId]) return false;
+    if (stagedId !== currentId) {
+      this.host.room.send(AVATAR_SELECT_MESSAGE, { avatarId: stagedId } satisfies AvatarSelectMessage);
+    }
+    rememberAvatar(stagedId);
+    this.close();
+    return true;
+  }
+
+  /** Leave without changing anything. */
+  close(): void {
+    if (!this.isOpen) return;
+    this.session++;
+    const host = this.host;
+    this.host = null;
+
+    this.stage?.destroy();
+    this.stage = null;
+    this.shownId = null;
+    this.swapping = false;
+    if (this.mist) {
+      this.mist.fadeOut();
+      this.fading.push(this.mist);
+      this.mist = null;
+    }
+
+    if (host) {
+      setOpacity(host.player as Opacity, 1);
+      const camera = Camera.current;
+      if (this.savedCamera) {
+        camera.position.copy(this.savedCamera.position);
+        camera.quaternion.copy(this.savedCamera.quaternion);
+      }
+      host.setControlsSuspended(false);
+    }
+    this.savedCamera = null;
+    updatePicker({ open: false, loading: false, error: null });
+  }
+
+  update(dt: number): void {
+    this.fading = this.fading.filter((mist) => {
+      if (mist.update(dt)) return true;
+      mist.dispose();
+      return false;
+    });
+    if (!this.isOpen || !this.host) return;
+    this.mist?.update(dt);
+
+    const at = this.host.player.position;
+    if (!this.dragging) this.turn -= this.turn * Math.min(1, dt * TURN_BACK);
+    if (this.stage) {
+      this.stage.position.set(at.x, at.y, at.z);
+      this.stage.rotation.y = this.facing + MODEL_FORWARD + this.turn;
+    }
+
+    // Ease the camera to the front of the preview.
+    const camera = Camera.current;
+    const h = this.height;
+    cameraTarget.set(
+      at.x + Math.sin(this.facing) * CAMERA_DISTANCE * h,
+      at.y + CAMERA_HEIGHT * h,
+      at.z + Math.cos(this.facing) * CAMERA_DISTANCE * h,
+    );
+    camera.position.lerp(cameraTarget, Math.min(1, dt * CAMERA_EASE));
+    camera.lookAt(at.x, at.y + LOOK_HEIGHT * h, at.z);
+  }
+
+  dispose(): void {
+    this.close();
+    for (const mist of this.fading) mist.dispose();
+    this.fading = [];
+  }
+
+  /**
+   * Load the staged model onto the preview, one swap at a time: quick
+   * scrolling skips straight to wherever the selection ends up.
+   */
+  private async swapToStaged(): Promise<void> {
+    if (this.swapping) return;
+    this.swapping = true;
+    const session = this.session;
+    try {
+      for (;;) {
+        const stage = this.stage;
+        const wanted = avatarStore.state.picker.stagedId;
+        if (!stage || session !== this.session || wanted === this.shownId) break;
+
+        const entry = avatarOrDefault(avatarStore.state.catalog, wanted);
+        this.shownId = entry.id;
+        updatePicker({ loading: true });
+        this.mist?.setLoading(true);
+        stage.setData({ url: entry.url, urlCompressed: entry.urlCompressed ?? undefined } as any);
+        await (stage as any).whenVRMReady?.();
+        if (session !== this.session) return;
+        stage.play("idle", { fadeIn: 0, stopAll: true, persist: true });
+        this.measure();
+      }
+    } finally {
+      if (session === this.session) {
+        this.swapping = false;
+        updatePicker({ loading: false });
+        this.mist?.setLoading(false);
+      }
+    }
+  }
+
+  /** Size the framing and the mist to the model on show. */
+  private measure(): void {
+    let height = FALLBACK_HEIGHT;
+    try {
+      const measured = this.stage?.getDimensions().y;
+      if (measured && Number.isFinite(measured) && measured > 0.3) height = Math.min(measured, 6);
+    } catch {
+      // Not measurable (no model yet): keep the fallback.
+    }
+    this.height = height;
+    this.mist?.fit(height);
+  }
+
+  /** Warm the browser cache with the neighbours of `id` in the strip. */
+  private prefetchAround(id: string): void {
+    const order = pickerOrder(avatarStore.state);
+    const index = order.findIndex((a) => a.id === id);
+    if (index < 0) return;
+    for (const delta of [1, -1]) {
+      const entry = order[(index + delta + order.length) % order.length];
+      const url = entry?.urlCompressed ?? entry?.url;
+      if (!url || this.prefetched.has(url)) continue;
+      this.prefetched.add(url);
+      // Low priority: it must not hold up the model being shown.
+      void fetch(url, { priority: "low" } as RequestInit).catch(() => this.prefetched.delete(url));
+    }
+  }
+}

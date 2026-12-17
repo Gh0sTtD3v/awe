@@ -92,7 +92,8 @@ export function gateFromComponent(component: any): GateDef | null {
   };
 }
 
-function requirementOf(component: any): GateRequirement | null {
+/** A requirement from studio-style fields (`requirementType`, `chain`, `ticker`, …), or null when incomplete. */
+export function requirementOf(component: any): GateRequirement | null {
   const minAmount = String(component.minAmount ?? "1").trim() || "1";
   const chain = String(component.chain ?? "cosmos").trim() || "cosmos";
   const nft = component.requirementType === "inscription" || component.requirementType === "nft";
