@@ -7,9 +7,10 @@
 
 import type { Room } from "@colyseus/sdk";
 import { Camera, type AvatarComponent, type Space } from "@oncyberio/engine";
-import { Quaternion, Vector3 } from "three";
+import { Quaternion, Vector3, type Object3D } from "three";
 import { avatarOrDefault } from "../../shared/avatar-catalog";
 import { AVATAR_SELECT_MESSAGE, type AvatarSelectMessage } from "../../shared/messages";
+import { AvatarHologram } from "./avatar-hologram";
 import { AvatarMist } from "./avatar-mist";
 import { avatarStore, pickerOrder, rememberAvatar, updatePicker } from "./avatar-store";
 
@@ -42,14 +43,12 @@ export interface AvatarPickerHost {
   setControlsSuspended(suspended: boolean): void;
 }
 
-type Opacity = { setData?: (data: Record<string, unknown>) => void };
-
-function setOpacity(avatar: Opacity, value: number) {
-  try {
-    avatar.setData?.({ opacity: value });
-  } catch {
-    // Destroyed.
-  }
+/**
+ * An avatar's three.js model. Avatars animate on the CPU here, so it is a
+ * real scene graph (kept by the engine outside the component itself).
+ */
+function modelOf(avatar: AvatarComponent | null): Object3D | null {
+  return ((avatar as any)?._avatar?.vrm?.highQualityMeshes as Object3D | undefined) ?? null;
 }
 
 export class AvatarPicker {
@@ -70,6 +69,10 @@ export class AvatarPicker {
   private turn = 0;
   private dragging = false;
   private prefetched = new Set<string>();
+  /** The real avatar's model while hidden, with each mesh's own visibility to give back. */
+  private hidden: { model: Object3D; meshes: Map<Object3D, boolean> } | null = null;
+  /** Locked avatars are previewed as a hologram: look, but not yours yet. */
+  private hologram = new AvatarHologram();
 
   get isOpen(): boolean {
     return avatarStore.state.picker.open;
@@ -130,7 +133,7 @@ export class AvatarPicker {
     stage.play("idle", { fadeIn: 0, stopAll: true, persist: true });
     this.measure();
     // The real avatar stays where it is (others still see it), just not for us.
-    setOpacity(player as Opacity, 0);
+    this.hideRealAvatar();
     updatePicker({ loading: false });
     this.mist.setLoading(false);
     this.swapToStaged();
@@ -180,6 +183,7 @@ export class AvatarPicker {
     const host = this.host;
     this.host = null;
 
+    this.hologram.clear();
     this.stage?.destroy();
     this.stage = null;
     this.shownId = null;
@@ -191,7 +195,7 @@ export class AvatarPicker {
     }
 
     if (host) {
-      setOpacity(host.player as Opacity, 1);
+      this.showRealAvatar();
       const camera = Camera.current;
       if (this.savedCamera) {
         camera.position.copy(this.savedCamera.position);
@@ -212,11 +216,16 @@ export class AvatarPicker {
     if (!this.isOpen || !this.host) return;
     this.mist?.update(dt);
 
+    // Again every frame: the real avatar's model can be swapped while open
+    // (logging in or out changes what it may wear).
+    this.hideRealAvatar();
+
     const at = this.host.player.position;
     if (!this.dragging) this.turn -= this.turn * Math.min(1, dt * TURN_BACK);
     if (this.stage) {
       this.stage.position.set(at.x, at.y, at.z);
       this.stage.rotation.y = this.facing + MODEL_FORWARD + this.turn;
+      this.updateHologram(dt);
     }
 
     // Ease the camera to the front of the preview.
@@ -233,6 +242,7 @@ export class AvatarPicker {
 
   dispose(): void {
     this.close();
+    this.hologram.dispose();
     for (const mist of this.fading) mist.dispose();
     this.fading = [];
   }
@@ -255,6 +265,8 @@ export class AvatarPicker {
         this.shownId = entry.id;
         updatePicker({ loading: true });
         this.mist?.setLoading(true);
+        // The outgoing model gets its own materials back before it is put away.
+        this.hologram.clear();
         stage.setData({ url: entry.url, urlCompressed: entry.urlCompressed ?? undefined } as any);
         await (stage as any).whenVRMReady?.();
         if (session !== this.session) return;
@@ -268,6 +280,47 @@ export class AvatarPicker {
         this.mist?.setLoading(false);
       }
     }
+  }
+
+  /**
+   * Hologram on while a locked avatar is on show, off otherwise. Checked every
+   * frame, so it also follows access changing while open (logging in or out).
+   */
+  private updateHologram(dt: number): void {
+    const model = this.swapping ? null : this.stageModel();
+    const locked = !!this.shownId && !avatarStore.state.unlocked[this.shownId];
+    if (model && locked) this.hologram.apply(model);
+    else if (this.hologram.active && !this.swapping) this.hologram.clear();
+    if (this.hologram.active) this.hologram.update(dt);
+  }
+
+  private stageModel(): Object3D | null {
+    return modelOf(this.stage);
+  }
+
+  /**
+   * Hide the real avatar's meshes, not the avatar: opacity is ignored by
+   * models without see-through materials, and the engine shows the model's
+   * root (and some of its parts) again as it renders. So every mesh, every
+   * frame.
+   */
+  private hideRealAvatar(): void {
+    const model = modelOf(this.host?.player ?? null);
+    if (model !== (this.hidden?.model ?? null)) {
+      this.showRealAvatar();
+      if (!model) return;
+      const meshes = new Map<Object3D, boolean>();
+      model.traverse((child) => {
+        if (child !== model && ((child as any).isMesh || (child as any).isSkinnedMesh)) meshes.set(child, child.visible);
+      });
+      this.hidden = { model, meshes };
+    }
+    for (const mesh of this.hidden?.meshes.keys() ?? []) mesh.visible = false;
+  }
+
+  private showRealAvatar(): void {
+    for (const [mesh, visible] of this.hidden?.meshes ?? []) mesh.visible = visible;
+    this.hidden = null;
   }
 
   /** Size the framing and the mist to the model on show. */
