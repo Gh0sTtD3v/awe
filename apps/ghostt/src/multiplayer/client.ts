@@ -25,12 +25,15 @@ export async function connectToRoom(
   previewRole: string | null = null,
   /** The avatar last picked on this device; the server applies it if we may wear it. */
   avatarId: string | null = null,
+  /** ...and its size. */
+  avatarScale: number | null = null,
 ): Promise<Room<any, GameState>> {
   const client = new Client(gameServerUrl());
   room = await client.joinOrCreate<GameState>("game", {
     accessToken,
     ...(previewRole ? { previewRole } : {}),
     ...(avatarId ? { avatarId } : {}),
+    ...(avatarScale != null ? { avatarScale } : {}),
   });
   guardReconnection(room);
   leaveOnPageClose(room);

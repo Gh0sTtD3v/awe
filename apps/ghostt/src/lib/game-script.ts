@@ -50,7 +50,13 @@ import { VoiceClient } from "@/lib/voice-client";
 import { ChatBubbles } from "@/lib/chat-bubbles";
 import { AvatarPicker } from "@/lib/avatar-picker";
 import { SmokeBomb } from "@/lib/smoke-bomb";
-import { avatarStore, rememberedAvatar, setAvatarCatalog, setCurrentAvatar } from "@/lib/avatar-store";
+import {
+  avatarStore,
+  rememberedAvatar,
+  rememberedAvatarScale,
+  setAvatarCatalog,
+  setCurrentAvatar,
+} from "@/lib/avatar-store";
 import { DEFAULT_AVATAR, findAvatar } from "../../shared/avatar-catalog";
 import { connectToRoom, disconnectFromRoom, isRoomConnected } from "@/multiplayer/client";
 import {
@@ -463,7 +469,12 @@ export class GameScript {
 
       let room: Room<any>;
       try {
-        room = await connectToRoom(await getAccessToken(), previewRoleFromUrl(), rememberedAvatar());
+        room = await connectToRoom(
+          await getAccessToken(),
+          previewRoleFromUrl(),
+          rememberedAvatar(),
+          rememberedAvatarScale(),
+        );
       } catch (err: any) {
         if (err?.code === BANNED_CLOSE_CODE) setRemoved("You are banned from this world.");
         throw err;
@@ -805,7 +816,8 @@ export class GameScript {
     if (!parent) return;
     let height = 1.8;
     try {
-      const measured = avatar.getDimensions().y;
+      // At 100%: the smoke doesn't follow the size the player chose.
+      const measured = avatar.getDimensions().y / (avatar.scale.x || 1);
       if (Number.isFinite(measured) && measured > 0.3) height = Math.min(measured, 6);
     } catch {
       // Not measurable yet: keep the default.
@@ -1163,7 +1175,7 @@ export class GameScript {
       // Our model follows the server; picks made while a player was still
       // spawning are caught here.
       const self = this.room.state.players.get(localId);
-      if (self) setCurrentAvatar(self.vrm || DEFAULT_AVATAR.id);
+      if (self) setCurrentAvatar(self.vrm || DEFAULT_AVATAR.id, self.avatarScale || 1);
       this.playersReplica?.syncAvatars();
     }
 

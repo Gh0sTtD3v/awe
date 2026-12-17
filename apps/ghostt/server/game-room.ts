@@ -89,6 +89,7 @@ import {
 import {
   DEFAULT_AVATAR_ID,
   avatarUnlockLabels,
+  clampAvatarScale,
   describeAvatarAccess,
   findAvatar,
   mayWearAvatar,
@@ -381,7 +382,7 @@ export class GameRoom extends Room<{ state: GameState }> {
     [SUMMON_REQUEST_MESSAGE]: (client: Client) => this.summon(client),
 
     [AVATAR_SELECT_MESSAGE]: (client: Client, payload: unknown) => {
-      if (isAvatarSelectMessage(payload)) this.selectAvatar(client, payload.avatarId);
+      if (isAvatarSelectMessage(payload)) this.selectAvatar(client, payload.avatarId, payload.scale);
     },
 
     [MOD_MUTE_MESSAGE]: (client: Client, payload: unknown) => {
@@ -434,6 +435,8 @@ export class GameRoom extends Room<{ state: GameState }> {
     const player = new PlayerState();
     player.sessionId = client.sessionId;
     player.updatedAt = Date.now();
+    // The size last picked on this device: anyone may wear any size in range.
+    if (options?.avatarScale !== undefined) player.avatarScale = clampAvatarScale(options.avatarScale);
     this.state.players.set(client.sessionId, player);
 
     this.sessions.set(client.sessionId, {
@@ -616,7 +619,7 @@ export class GameRoom extends Room<{ state: GameState }> {
     }
   }
 
-  private selectAvatar(client: Client, avatarId: string) {
+  private selectAvatar(client: Client, avatarId: string, requestedScale?: number) {
     const session = this.sessions.get(client.sessionId);
     const player = this.state.players.get(client.sessionId);
     if (!session || !player) return;
@@ -626,7 +629,8 @@ export class GameRoom extends Room<{ state: GameState }> {
 
     if (!findAvatar(this.gates.avatars(), avatarId)) return refuse("That avatar doesn't exist.");
     if (!session.avatarAccess[avatarId]) return refuse("You haven't unlocked that avatar.");
-    if (player.vrm === avatarId) return;
+    const scale = requestedScale === undefined ? player.avatarScale : clampAvatarScale(requestedScale);
+    if (player.vrm === avatarId && player.avatarScale === scale) return;
 
     const now = Date.now();
     if (now - session.lastAvatarChangeAt < AVATAR_CHANGE_MIN_INTERVAL_MS) {
@@ -635,6 +639,7 @@ export class GameRoom extends Room<{ state: GameState }> {
     session.lastAvatarChangeAt = now;
     session.requestedAvatar = null;
     player.vrm = avatarId;
+    player.avatarScale = scale;
   }
 
   /** Put the player's highest role on their public state, for the Players list. */

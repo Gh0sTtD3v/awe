@@ -357,11 +357,14 @@ export const AVATAR_SELECT_MESSAGE = "avatar:select";
 
 export interface AvatarSelectMessage {
   avatarId: string;
+  /** Size to wear it at; the server clamps it. Missing keeps the current size. */
+  scale?: number;
 }
 
 export function isAvatarSelectMessage(value: unknown): value is AvatarSelectMessage {
   if (value == null || typeof value !== "object") return false;
-  const id = (value as AvatarSelectMessage).avatarId;
+  const { avatarId: id, scale } = value as AvatarSelectMessage;
+  if (scale !== undefined && (typeof scale !== "number" || !Number.isFinite(scale))) return false;
   return typeof id === "string" && id.length > 0 && id.length <= 64;
 }
 

@@ -3,6 +3,7 @@ import {
   DEFAULT_AVATAR,
   DEFAULT_AVATAR_ID,
   avatarOrDefault,
+  clampAvatarScale,
   describeAvatarAccess,
   mayWearAvatar,
   parseAvatarCatalog,
@@ -111,5 +112,19 @@ describe("avatar access", () => {
     expect(avatarOrDefault(catalog, "nope").id).toBe(DEFAULT_AVATAR_ID);
     expect(avatarOrDefault(catalog, null).id).toBe(DEFAULT_AVATAR_ID);
     expect(avatarOrDefault(catalog, "pepe").id).toBe("pepe");
+  });
+});
+
+describe("clampAvatarScale", () => {
+  it("snaps sizes to 5% steps within 75–125%, and treats junk as 100%", () => {
+    expect(clampAvatarScale(1)).toBe(1);
+    expect(clampAvatarScale(1.12)).toBe(1.1);
+    expect(clampAvatarScale(0.83)).toBe(0.85);
+    expect(clampAvatarScale(0.2)).toBe(0.75);
+    expect(clampAvatarScale(3)).toBe(1.25);
+    expect(clampAvatarScale(Number.NaN)).toBe(1);
+    expect(clampAvatarScale("big")).toBe(1);
+    // A float32 round trip lands back on the step.
+    expect(clampAvatarScale(Math.fround(1.1))).toBe(1.1);
   });
 });
