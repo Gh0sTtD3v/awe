@@ -814,16 +814,18 @@ export class GameScript {
   private playSmokeBomb(avatar: AvatarComponent): void {
     const parent = avatar.parent;
     if (!parent) return;
+    const scale = avatar.scale.x || 1;
     let height = 1.8;
     try {
-      // At 100%: the smoke doesn't follow the size the player chose.
-      const measured = avatar.getDimensions().y / (avatar.scale.x || 1);
+      // The model's own height at 100%…
+      const measured = avatar.getDimensions().y / scale;
       if (Number.isFinite(measured) && measured > 0.3) height = Math.min(measured, 6);
     } catch {
       // Not measurable yet: keep the default.
     }
+    // …times the size the player picked, so the cloud fits the avatar in the world.
     const at = avatar.position;
-    this.smokeBombs.push(new SmokeBomb(parent, { x: at.x, y: at.y, z: at.z }, height));
+    this.smokeBombs.push(new SmokeBomb(parent, { x: at.x, y: at.y, z: at.z }, height * scale));
   }
 
   /** The picker's handle on the game: it drives the camera while open. */
