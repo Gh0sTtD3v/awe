@@ -67,6 +67,8 @@ import {
   MOD_MUTE_MESSAGE,
   VOICE_BROADCAST_MESSAGE,
   MOD_RESULT_MESSAGE,
+  MOD_ROLE_MESSAGE,
+  type ModRoleMessage,
   SUMMON_OFFER_MESSAGE,
   SUMMON_REQUEST_MESSAGE,
   SUMMON_TTL_MS,
@@ -472,6 +474,7 @@ export class GameScript {
           permissions: msg.permissions ?? [],
           rolePosition: msg.rolePosition ?? 0,
           preview: msg.preview ?? null,
+          assignableRoles: msg.assignableRoles ?? [],
         });
         this.voice?.setCanSpeak((msg.permissions ?? []).includes("speak"));
         // Lost the permission mid-flight: land.
@@ -1054,6 +1057,8 @@ export class GameScript {
           roleName: p.roleName ?? "",
           roleColor: p.roleColor ?? "",
           rolePosition: p.rolePosition ?? 0,
+          roleIds: p.roleIds ? p.roleIds.split(",") : [],
+          hasAccount: !!p.hasAccount,
           inVoice: !!p.inVoice,
           voiceMuted: !!p.voiceMuted,
           broadcasting: !!p.broadcasting,
@@ -1325,6 +1330,11 @@ export class GameScript {
 
   banPlayer(sessionId: string): void {
     this.room?.send(MOD_BAN_MESSAGE, { sessionId });
+  }
+
+  /** Give (`on`) or take a role. The server checks Manage Members and rank. */
+  setPlayerRole(sessionId: string, roleId: string, on: boolean): void {
+    this.room?.send(MOD_ROLE_MESSAGE, { sessionId, roleId, on } satisfies ModRoleMessage);
   }
 
   /** Call everyone in this chunk to where we stand. The server checks Summon Players. */

@@ -17,6 +17,7 @@ import {
   setAccessStore,
   setBanned,
   setMemberRoles,
+  setPersonRole,
   updateRole,
   validateSubject,
   type AccessData,
@@ -284,6 +285,36 @@ describe("member rules", () => {
     const bannedVip = setBanned(data, alice, ADDR_A, true);
     forbidden(() => removeMember(bannedVip, actor(bannedVip, BOB), ADDR_A));
     expect(removeMember(data, actor(data, BOB), ADDR_A).members.some((m) => m.subject === ADDR_A)).toBe(false);
+  });
+});
+
+describe("setPersonRole", () => {
+  const CAROL = "did:privy:carol";
+
+  it("grants onto the DID entry, creating it if missing", () => {
+    const data = world();
+    const next = setPersonRole(data, actor(data, ALICE), [CAROL, ADDR_B], "vip", true);
+    expect(next.members.find((m) => m.subject === CAROL)).toMatchObject({ roleIds: ["vip"], addedBy: ALICE });
+    expect(next.members.some((m) => m.subject === ADDR_B)).toBe(false);
+    const again = setPersonRole(next, actor(next, ALICE), [CAROL], "helper", true);
+    expect(again.members.find((m) => m.subject === CAROL)!.roleIds).toEqual(["vip", "helper"]);
+  });
+
+  it("revokes from every entry that applies, wallet entries included", () => {
+    const data = world();
+    const next = setPersonRole(data, actor(data, ALICE), [CAROL, ADDR_A], "vip", false);
+    expect(next.members.find((m) => m.subject === ADDR_A)!.roleIds).toEqual([]);
+    expect(resolveAccess({ userId: CAROL, cosmosAddress: ADDR_A }, next, OWNER).roleIds).toEqual(["everyone"]);
+  });
+
+  it("enforces permission, role rank, member rank and the owner", () => {
+    const data = world();
+    const alice = actor(data, ALICE);
+    forbidden(() => setPersonRole(data, alice, [CAROL], "manager", true)); // not below Alice
+    forbidden(() => setPersonRole(data, actor(data, BOB), [ALICE], "vip", false)); // Alice outranks Bob
+    forbidden(() => setPersonRole(data, alice, [OWNER], "vip", true));
+    forbidden(() => setPersonRole(data, actor(data, CAROL), [BOB], "vip", true)); // no manage_members
+    expect(() => setPersonRole(data, alice, [CAROL], "everyone", true)).toThrow(AccessError);
   });
 });
 

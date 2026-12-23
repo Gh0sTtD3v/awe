@@ -104,6 +104,15 @@ export interface AccessSelfMessage {
   chunks: Record<string, boolean>;
   /** Set while an admin previews the world as one role; null otherwise. */
   preview: RolePreview | null;
+  /** Roles this player may give or take on others, highest first. Empty without Manage Members. */
+  assignableRoles: AssignableRole[];
+}
+
+export interface AssignableRole {
+  id: string;
+  name: string;
+  color: string;
+  position: number;
 }
 
 /** The role an admin is previewing the world as. */
@@ -135,6 +144,21 @@ export interface ModActionMessage {
 
 export function isModActionMessage(value: unknown): value is ModActionMessage {
   return value != null && typeof value === "object" && typeof (value as ModActionMessage).sessionId === "string";
+}
+
+/** Client → server: give (`on`) or take a role from another player. Needs Manage Members. */
+export const MOD_ROLE_MESSAGE = "mod:role";
+
+export interface ModRoleMessage {
+  sessionId: string;
+  roleId: string;
+  on: boolean;
+}
+
+export function isModRoleMessage(value: unknown): value is ModRoleMessage {
+  if (!isModActionMessage(value)) return false;
+  const { roleId, on } = value as ModRoleMessage;
+  return typeof roleId === "string" && roleId.length > 0 && roleId.length <= 64 && typeof on === "boolean";
 }
 
 /** Server → client: why a kick or ban was refused. */

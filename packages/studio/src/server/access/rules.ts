@@ -280,6 +280,50 @@ export function removeMember(data: AccessData, ctx: ActorContext, rawSubject: st
   return normalizeAccessData({ ...data, members: data.members.filter((m) => m.subject !== subject) });
 }
 
+/**
+ * Give or take one role from a person known by several subjects: their DID
+ * first, then any linked wallet addresses. Used by the game server for live
+ * players. A grant goes on the DID entry, created if missing; a revoke strips
+ * the role from every entry that applies to them, since it may come from a
+ * wallet entry. The caller must also check the person's live rank, which can
+ * include roles from wallet entries `assertCanManageMember` doesn't see.
+ */
+export function setPersonRole(
+  data: AccessData,
+  ctx: ActorContext,
+  rawSubjects: string[],
+  roleId: string,
+  on: boolean,
+): AccessData {
+  requirePermissionIn(ctx.access, "manage_members");
+  const subjects = [...new Set(rawSubjects.filter((s) => typeof s === "string" && s.trim()).map(normalizeSubject))];
+  if (subjects.length === 0) throw new AccessError("invalid", "That player has no account.");
+  if (ctx.ownerId && subjects.includes(normalizeSubject(ctx.ownerId))) {
+    throw new AccessError("forbidden", "The owner can't be changed.");
+  }
+  for (const subject of subjects) {
+    if (data.members.some((m) => m.subject === subject)) assertCanManageMember(data, ctx, subject);
+  }
+  assertAssignable(data, ctx, [roleId]);
+
+  const primary = subjects[0];
+  let members: Member[];
+  if (on) {
+    const exists = data.members.some((m) => m.subject === primary);
+    members = exists
+      ? data.members.map((m) => (m.subject === primary ? { ...m, roleIds: [...new Set([...m.roleIds, roleId])] } : m))
+      : [
+          ...data.members,
+          { subject: primary, roleIds: [roleId], addedAt: Date.now(), ...(ctx.actorId ? { addedBy: ctx.actorId } : {}) },
+        ];
+  } else {
+    members = data.members.map((m) =>
+      subjects.includes(m.subject) ? { ...m, roleIds: m.roleIds.filter((id) => id !== roleId) } : m,
+    );
+  }
+  return normalizeAccessData({ ...data, members });
+}
+
 /** Banning someone who isn't a member yet adds an entry for them. */
 export function setBanned(data: AccessData, ctx: ActorContext, rawSubject: string, banned: boolean): AccessData {
   requirePermissionIn(ctx.access, "ban_members");

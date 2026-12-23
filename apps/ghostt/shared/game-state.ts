@@ -18,6 +18,10 @@ export class PlayerState extends Schema {
   @type("string") roleColor: string = "";
   /** Rank used for moderation: higher outranks lower; the owner is highest. */
   @type("float64") rolePosition: number = 0;
+  /** Every held role id but `everyone`, comma-separated, for in-world role assignment. */
+  @type("string") roleIds: string = "";
+  /** Signed in with a real account, so roles can be given to them. */
+  @type("boolean") hasAccount: boolean = false;
   /** In voice chat. */
   @type("boolean") inVoice: boolean = false;
   /** Silenced in voice by a moderator (for this session). */

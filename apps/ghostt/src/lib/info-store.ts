@@ -20,6 +20,10 @@ export interface PlayerInfo {
   roleColor: string;
   /** Moderation rank: you can act only on players ranked below you. */
   rolePosition: number;
+  /** Every held role id but `everyone`. */
+  roleIds: string[];
+  /** Signed in with a real account; guests can't be given roles. */
+  hasAccount: boolean;
   inVoice: boolean;
   /** Silenced in voice by a moderator. */
   voiceMuted: boolean;
@@ -34,6 +38,8 @@ export interface SelfAccess {
   rolePosition: number;
   /** The role an admin is previewing the world as, if any. */
   preview: { roleId: string; name: string; color: string } | null;
+  /** Roles we may give or take on lower-ranked players, highest first. */
+  assignableRoles: { id: string; name: string; color: string; position: number }[];
 }
 
 /** The lift box the local player is standing in, and that lift's floors. */
@@ -212,6 +218,8 @@ function samePlayers(a: PlayerInfo[], b: PlayerInfo[]) {
       p.roleName === q.roleName &&
       p.roleColor === q.roleColor &&
       p.rolePosition === q.rolePosition &&
+      p.roleIds.join(",") === q.roleIds.join(",") &&
+      p.hasAccount === q.hasAccount &&
       p.inVoice === q.inVoice &&
       p.voiceMuted === q.voiceMuted &&
       p.broadcasting === q.broadcasting

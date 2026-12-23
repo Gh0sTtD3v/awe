@@ -24,7 +24,7 @@ export {
   type EvmHoldingsProvider,
 } from "./server/holdings";
 
-export { identifyAccessToken, cosmosAddressOf, type GateIdentity } from "./server/identity";
+export { identifyAccessToken, cosmosAddressOf, linkedAddressesOf, type GateIdentity } from "./server/identity";
 /** Test seam: inject a fake Privy client. */
 export { setPrivyClient } from "./server/privy-adapter";
 
@@ -38,6 +38,8 @@ export {
   resolveMember,
   sortRoles,
   setBanned,
+  setPersonRole,
+  canManageRole,
   AccessError,
   EVERYONE_ROLE_ID,
   JsonAccessStore,

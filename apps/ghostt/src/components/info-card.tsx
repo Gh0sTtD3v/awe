@@ -10,6 +10,7 @@ import {
   setInfoTab,
   type InfoTab,
   type PlayerInfo,
+  type SelfAccess,
 } from "@/lib/info-store";
 import { getScript } from "@/lib/game-script";
 import { voiceStore } from "@/lib/voice-store";
@@ -271,6 +272,9 @@ function PlayerRow({ player }: { player: PlayerInfo }) {
   const canKick = outranks && self.permissions.includes("kick_members");
   const canBan = outranks && self.permissions.includes("ban_members");
   const canMute = outranks && player.inVoice && self.permissions.includes("mute_members");
+  const canAssign =
+    outranks && player.hasAccount && self.permissions.includes("manage_members") && self.assignableRoles.length > 0;
+  const [rolesOpen, setRolesOpen] = useState(false);
   const speaking = useStore(voiceStore).speaking[player.sessionId] === true;
   const voice = !player.inVoice
     ? null
@@ -281,40 +285,75 @@ function PlayerRow({ player }: { player: PlayerInfo }) {
         : "In voice";
 
   return (
-    <li className="group flex items-center gap-3 px-5 py-2 hover:bg-white/[0.04]">
-      <PlayerAvatar player={player} speaking={speaking} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-white">
-          {player.name || `Guest ${shortId(player.sessionId)}`}
-          {player.isLocal && <span className="text-white/40"> (you)</span>}
-        </p>
-        {voice && (
-          <p className={`text-[12px] ${player.voiceMuted ? "text-[#ff9b9b]" : speaking ? "text-[#4ade80]" : "text-white/40"}`}>
-            {voice}
+    <li className="group px-5 py-2 hover:bg-white/[0.04]">
+      <div className="flex items-center gap-3">
+        <PlayerAvatar player={player} speaking={speaking} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-white">
+            {player.name || `Guest ${shortId(player.sessionId)}`}
+            {player.isLocal && <span className="text-white/40"> (you)</span>}
           </p>
-        )}
+          {voice && (
+            <p className={`text-[12px] ${player.voiceMuted ? "text-[#ff9b9b]" : speaking ? "text-[#4ade80]" : "text-white/40"}`}>
+              {voice}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
+          {canAssign && (
+            <ActionButton onClick={() => setRolesOpen((o) => !o)}>{rolesOpen ? "Done" : "Roles"}</ActionButton>
+          )}
+          {canMute && (
+            <ActionButton tone="danger" onClick={() => getScript()?.mutePlayer(player.sessionId, !player.voiceMuted)}>
+              {player.voiceMuted ? "Unmute" : "Mute"}
+            </ActionButton>
+          )}
+          {canKick && (
+            <ActionButton tone="danger" onClick={() => getScript()?.kickPlayer(player.sessionId)}>
+              Kick
+            </ActionButton>
+          )}
+          {canBan && (
+            <ActionButton tone="danger" onClick={() => getScript()?.banPlayer(player.sessionId)}>
+              Ban
+            </ActionButton>
+          )}
+          {!player.isLocal && (
+            <ActionButton onClick={() => getScript()?.teleportToPlayer(player.sessionId)}>Teleport</ActionButton>
+          )}
+        </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
-        {canMute && (
-          <ActionButton tone="danger" onClick={() => getScript()?.mutePlayer(player.sessionId, !player.voiceMuted)}>
-            {player.voiceMuted ? "Unmute" : "Mute"}
-          </ActionButton>
-        )}
-        {canKick && (
-          <ActionButton tone="danger" onClick={() => getScript()?.kickPlayer(player.sessionId)}>
-            Kick
-          </ActionButton>
-        )}
-        {canBan && (
-          <ActionButton tone="danger" onClick={() => getScript()?.banPlayer(player.sessionId)}>
-            Ban
-          </ActionButton>
-        )}
-        {!player.isLocal && (
-          <ActionButton onClick={() => getScript()?.teleportToPlayer(player.sessionId)}>Teleport</ActionButton>
-        )}
-      </div>
+      {canAssign && rolesOpen && <RoleChips player={player} roles={self.assignableRoles} />}
     </li>
+  );
+}
+
+/** Toggle chips for each role we may give; the server re-checks every change. */
+function RoleChips({ player, roles }: { player: PlayerInfo; roles: SelfAccess["assignableRoles"] }) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5 pl-12" role="group" aria-label={`Roles for ${player.name || "player"}`}>
+      {roles.map((r) => {
+        const has = player.roleIds.includes(r.id);
+        return (
+          <button
+            key={r.id}
+            type="button"
+            aria-pressed={has}
+            title={has ? "Remove role" : "Give role"}
+            onClick={(e) => {
+              e.stopPropagation();
+              getScript()?.setPlayerRole(player.sessionId, r.id, !has);
+            }}
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] hover:border-white/40 focus-visible:outline-2 focus-visible:outline-white ${
+              has ? "border-white/20 bg-white/10 text-white" : "border-dashed border-white/15 text-white/45"
+            }`}
+          >
+            <span className="h-2 w-2 rounded-full" style={{ background: r.color }} />
+            {r.name}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

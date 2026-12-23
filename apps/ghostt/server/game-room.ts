@@ -2,6 +2,7 @@ import { Client, Room, ServerError } from "colyseus";
 import {
   AccessError,
   accessFor,
+  canManageRole,
   cosmosAddressOf,
   EVERYONE_ROLE_ID,
   getAccessStore,
@@ -13,7 +14,9 @@ import {
   previewAccess,
   identityMeetsRequirement,
   invalidateHoldings,
+  linkedAddressesOf,
   setBanned,
+  setPersonRole,
   sortRoles,
   type AccessData,
   type GateIdentity,
@@ -34,9 +37,11 @@ import {
   MOD_BAN_MESSAGE,
   MOD_KICK_MESSAGE,
   MOD_RESULT_MESSAGE,
+  MOD_ROLE_MESSAGE,
   OWNER_ROLE_POSITION,
   isAuthUpdateMessage,
   isModActionMessage,
+  isModRoleMessage,
   isPlayerUpdateMessage,
   PLAYER_UPDATE_MESSAGE,
   TELEPORT_FX_MESSAGE,
@@ -305,6 +310,10 @@ export class GameRoom extends Room<{ state: GameState }> {
       if (isModActionMessage(payload)) void this.moderate(client, payload.sessionId, "ban");
     },
 
+    [MOD_ROLE_MESSAGE]: (client: Client, payload: unknown) => {
+      if (isModRoleMessage(payload)) void this.setRole(client, payload.sessionId, payload.roleId, payload.on);
+    },
+
     [SCREEN_CONTROL_MESSAGE]: (client: Client, payload: unknown) => {
       const control = parseScreenControl(payload);
       if (!control) return;
@@ -516,7 +525,7 @@ export class GameRoom extends Room<{ state: GameState }> {
 
     session.roles = roles;
     session.access = Object.fromEntries(entries);
-    this.showRole(client.sessionId, roles, data);
+    this.showRole(client.sessionId, roles, data, accountOf(session.identity) !== null);
 
     client.send(GATE_ACCESS_MESSAGE, { access: session.access } satisfies GateAccessMessage);
     client.send(ACCESS_SELF_MESSAGE, {
@@ -534,14 +543,21 @@ export class GameRoom extends Room<{ state: GameState }> {
             color: previewRole?.color ?? "",
           }
         : null,
+      assignableRoles: hasPermission(roles, "manage_members")
+        ? sortRoles(data.roles)
+            .filter((r) => r.id !== EVERYONE_ROLE_ID && canManageRole(roles, r))
+            .map(({ id, name, color, position }) => ({ id, name, color, position }))
+        : [],
     } satisfies AccessSelfMessage);
   }
 
   /** Put the player's highest role on their public state, for the Players list. */
-  private showRole(sessionId: string, roles: ResolvedAccess, data: AccessData) {
+  private showRole(sessionId: string, roles: ResolvedAccess, data: AccessData, hasAccount: boolean) {
     const player = this.state.players.get(sessionId);
     if (!player) return;
 
+    player.hasAccount = hasAccount;
+    player.roleIds = roles.roleIds.filter((id) => id !== EVERYONE_ROLE_ID).join(",");
     const top = roles.isOwner ? null : sortRoles(data.roles).find((r) => roles.roleIds.includes(r.id));
     player.roleId = roles.isOwner ? "owner" : (top?.id ?? EVERYONE_ROLE_ID);
     player.roleName = roles.isOwner ? "Owner" : top && top.id !== EVERYONE_ROLE_ID ? top.name : "";
@@ -788,6 +804,49 @@ export class GameRoom extends Room<{ state: GameState }> {
     reply({ ok: true, message: `Summoned ${count} ${count === 1 ? "player" : "players"}.` });
   }
 
+  /**
+   * Give or take a role from another player, from the in-world Players list.
+   * Same hierarchy as the studio's Members tab: Manage Members, a role below
+   * yours, and a target ranked below you (counting roles from linked wallets).
+   */
+  private async setRole(client: Client, targetSessionId: string, roleId: string, on: boolean) {
+    const reply = (msg: ModResultMessage) => client.send(MOD_RESULT_MESSAGE, msg);
+
+    const actor = this.sessions.get(client.sessionId);
+    const target = this.sessions.get(targetSessionId);
+    if (!actor || !target) return reply({ ok: false, error: "That player has left." });
+    if (targetSessionId === client.sessionId) return reply({ ok: false, error: "You can't change your own roles." });
+    if (!hasPermission(actor.roles, "manage_members")) {
+      return reply({ ok: false, error: "You need the Manage Members permission." });
+    }
+    if (target.roles.isOwner || rankOf(target.roles) >= rankOf(actor.roles)) {
+      return reply({ ok: false, error: "Their highest role isn't below yours." });
+    }
+    const account = accountOf(target.identity);
+    if (!account) return reply({ ok: false, error: "Guests need to sign in before they can get a role." });
+
+    let roleName = roleId;
+    try {
+      const { cosmos, evm } = await linkedAddressesOf(account);
+      const subjects = [account.userId, ...(cosmos ? [cosmos] : []), ...evm];
+      await getAccessStore().update((data) => {
+        roleName = data.roles.find((r) => r.id === roleId)?.name ?? roleId;
+        return setPersonRole(
+          data,
+          { access: actor.roles, actorId: actor.identity?.userId ?? null, ownerId: getOwnerId() },
+          subjects,
+          roleId,
+          on,
+        );
+      });
+    } catch (err) {
+      return reply({ ok: false, error: err instanceof AccessError ? err.message : "Couldn't save the role." });
+    }
+
+    console.log(`[Moderation] ${client.sessionId} ${on ? "gave" : "took"} role ${roleId} ${on ? "to" : "from"} ${targetSessionId}`);
+    reply({ ok: true, message: on ? `Gave ${roleName}.` : `Removed ${roleName}.` });
+  }
+
   private async moderate(client: Client, targetSessionId: string, action: "kick" | "ban") {
     const reply = (msg: ModResultMessage) => client.send(MOD_RESULT_MESSAGE, msg);
 
@@ -828,6 +887,11 @@ export class GameRoom extends Room<{ state: GameState }> {
 
 function screenMessage(screens: Record<string, ScreenState>): ScreenStateMessage {
   return { screens, serverNow: Date.now() };
+}
+
+/** A real (non-synthetic) signed-in identity, or null for guests and the dev user. */
+function accountOf(identity: GateIdentity | null): GateIdentity | null {
+  return identity && !identity.synthetic ? identity : null;
 }
 
 function distance(a: Vec3, b: Vec3): number {

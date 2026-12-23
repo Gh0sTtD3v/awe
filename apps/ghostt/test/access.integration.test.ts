@@ -14,6 +14,7 @@ import {
   MOD_BAN_MESSAGE,
   MOD_KICK_MESSAGE,
   MOD_RESULT_MESSAGE,
+  MOD_ROLE_MESSAGE,
   PLAYER_UPDATE_MESSAGE,
   SCREEN_CONTROL_MESSAGE,
   SCREEN_DURATION_MESSAGE,
@@ -448,5 +449,33 @@ describe("roles on the game server", () => {
     expect(data.members.find((m) => m.subject === TROLL)).toMatchObject({ banned: true, addedBy: MOD });
 
     await expect(join(TROLL)).rejects.toThrow(/banned/);
+  });
+
+  it("lets players with Manage Members give and take roles from the Players list", async () => {
+    // Only roles below your own are offered, and only with Manage Members.
+    expect(admin.self.at(-1)!.assignableRoles.map((r) => r.id)).toEqual(["moderator", "vip"]);
+    expect(mod.self.at(-1)!.assignableRoles).toEqual([]);
+
+    const fan = await join("did:privy:fan");
+    const results = mod.results.length;
+    mod.room.send(MOD_ROLE_MESSAGE, { sessionId: fan.room.sessionId, roleId: "vip", on: true });
+    expect(await until(() => mod.results[results])).toMatchObject({ ok: false });
+
+    admin.room.send(MOD_ROLE_MESSAGE, { sessionId: fan.room.sessionId, roleId: "vip", on: true });
+    await until(() => stateOf(fan).roleName === "VIP");
+    expect(stateOf(fan)).toMatchObject({ roleIds: "vip", hasAccount: true });
+    expect(admin.results.at(-1)).toEqual({ ok: true, message: "Gave VIP." });
+    const data = await access.getAccessStore().read();
+    expect(data.members.find((m) => m.subject === "did:privy:fan")).toMatchObject({ roleIds: ["vip"], addedBy: ADMIN });
+
+    // Can't hand out a role at your own rank.
+    const sent = admin.results.length;
+    admin.room.send(MOD_ROLE_MESSAGE, { sessionId: fan.room.sessionId, roleId: "admin", on: true });
+    expect(await until(() => admin.results[sent])).toMatchObject({ ok: false });
+
+    admin.room.send(MOD_ROLE_MESSAGE, { sessionId: fan.room.sessionId, roleId: "vip", on: false });
+    await until(() => stateOf(fan).roleName === "");
+    expect(stateOf(fan).roleIds).toBe("");
+    await fan.room.leave();
   });
 });
