@@ -54,7 +54,7 @@ function wrap(text: string): string[] {
 }
 
 /** The avatar's current height in metres (model size × scale). Its origin is at its feet. */
-function avatarHeight(avatar: any): number {
+export function avatarHeight(avatar: any): number {
   try {
     const h = avatar.getDimensions?.()?.y;
     if (typeof h === "number" && Number.isFinite(h) && h > 0) return h;
@@ -64,7 +64,7 @@ function avatarHeight(avatar: any): number {
   return FALLBACK_AVATAR_HEIGHT;
 }
 
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -115,7 +115,14 @@ function drawBubble(text: string): { canvas: HTMLCanvasElement } {
 export class ChatBubbles {
   private bubbles = new Map<string, Bubble>();
 
-  constructor(private space: Space) {}
+  /**
+   * `lift` says how much higher a player's bubble sits, in metres: room for
+   * their nametag, so the bubble floats above it rather than over it.
+   */
+  constructor(
+    private space: Space,
+    private lift: (sessionId: string) => number = () => 0,
+  ) {}
 
   show(message: ChatMessage) {
     this.remove(message.sessionId);
@@ -160,7 +167,7 @@ export class ChatBubbles {
       // Feet + avatar height + gap = where the tail tip sits. The sprite is
       // anchored at its bottom, so the balloon (sprite.scale.y tall) extends
       // upwards from there and its top is at tail tip + balloon height.
-      const tailTipY = _avatarPos.y + avatarHeight(avatar) + HEAD_GAP;
+      const tailTipY = _avatarPos.y + avatarHeight(avatar) + HEAD_GAP + this.lift(sessionId);
       b.sprite.position.set(_avatarPos.x, tailTipY, _avatarPos.z);
       b.sprite.visible = _avatarPos.distanceTo(_camPos) <= VISIBLE_RANGE;
       b.sprite.material.opacity = Math.min(1, b.age / FADE_S, (b.life - b.age) / FADE_S);

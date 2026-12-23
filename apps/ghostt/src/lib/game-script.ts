@@ -48,6 +48,7 @@ import { getAccessToken } from "@/lib/auth-bridge";
 import { ScreenSync } from "@/lib/screen-sync";
 import { VoiceClient } from "@/lib/voice-client";
 import { ChatBubbles } from "@/lib/chat-bubbles";
+import { Nametags } from "@/lib/nametags";
 import { connectToRoom, disconnectFromRoom, isRoomConnected } from "@/multiplayer/client";
 import {
   createPlayersReplica,
@@ -397,6 +398,7 @@ export class GameScript {
   private screenSync: ScreenSync | null = null;
   private voice: VoiceClient | null = null;
   private chatBubbles: ChatBubbles | null = null;
+  private nametags: Nametags | null = null;
 
   /** gateId → may enter, as decided by the server. Missing means no. */
   private gateAccess: Record<string, boolean> = {};
@@ -496,7 +498,10 @@ export class GameScript {
 
       // Text chat: only what arrives while we're here. Nothing is fetched or kept.
       // ...and a bubble over the speaker's head.
-      this.chatBubbles = new ChatBubbles(this.space);
+      // Name and picture over everyone else's head; bubbles rise above them.
+      const nametags = new Nametags(this.space);
+      this.nametags = nametags;
+      this.chatBubbles = new ChatBubbles(this.space, nametags.bubbleLift);
       room.onMessage(CHAT_MESSAGE, (msg: ChatMessage) => {
         addChatMessage(msg);
         this.chatBubbles?.show(msg);
@@ -692,6 +697,8 @@ export class GameScript {
     this.voice?.dispose();
     this.chatBubbles?.dispose();
     this.chatBubbles = null;
+    this.nametags?.dispose();
+    this.nametags = null;
     this.voice = null;
     this.playersReplica?.dispose();
     this.playersReplica = null;
@@ -1014,6 +1021,7 @@ export class GameScript {
   onUpdate = (dt: number) => {
     this.updateSettling();
     this.playersReplica?.update(dt);
+    this.nametags?.update(this.room?.state.players, this.room?.sessionId);
     this.chatBubbles?.update(dt);
     this.broadcastLocalPlayerState(dt);
     this.syncInfoState(dt);
