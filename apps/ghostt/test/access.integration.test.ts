@@ -37,6 +37,11 @@ import {
   type ModResultMessage,
   type ScreenRefusedMessage,
   type ScreenStateMessage,
+  AVATAR_CATALOG_MESSAGE,
+  AVATAR_REFUSED_MESSAGE,
+  AVATAR_SELECT_MESSAGE,
+  type AvatarCatalogMessage,
+  type AvatarRefusedMessage,
 } from "../shared/messages";
 
 /**
@@ -50,6 +55,9 @@ const ADMIN = "did:privy:admin";
 const MOD = "did:privy:mod";
 const GUEST = "did:privy:guest";
 const TROLL = "did:privy:troll";
+/** Fresh accounts for the avatar tests, which run after roles were handed out and bans made. */
+const NEWCOMER = "did:privy:newcomer";
+const VISITOR = "did:privy:visitor";
 /** Holds the ROIDS that gate-1 asks for, so may use that apartment's TV. */
 const TENANT = "did:privy:tenant";
 const TENANT_WALLET = "cosmos1tenanttestaddress";
@@ -86,12 +94,16 @@ interface Player {
   voicePeers: VoicePeersMessage[];
   signals: VoiceSignalIn[];
   offers: SummonOfferMessage[];
+  avatars: AvatarCatalogMessage[];
+  avatarRefused: AvatarRefusedMessage[];
   leftWith: number | null;
 }
 
 async function join(token: string, options: Record<string, unknown> = {}): Promise<Player> {
   const room = await new Client(`ws://localhost:${PORT}`).joinOrCreate<GameState>("game", { accessToken: token, ...options });
-  const p: Player = { room, self: [], gates: [], denials: [], results: [], screens: [], refused: [], voiceConfig: [], voicePeers: [], signals: [], offers: [], leftWith: null };
+  const p: Player = { room, self: [], gates: [], denials: [], results: [], screens: [], refused: [], voiceConfig: [], voicePeers: [], signals: [], offers: [], avatars: [], avatarRefused: [], leftWith: null };
+  room.onMessage(AVATAR_CATALOG_MESSAGE, (m: AvatarCatalogMessage) => p.avatars.push(m));
+  room.onMessage(AVATAR_REFUSED_MESSAGE, (m: AvatarRefusedMessage) => p.avatarRefused.push(m));
   room.onMessage(VOICE_CONFIG_MESSAGE, (m: VoiceConfigMessage) => p.voiceConfig.push(m));
   room.onMessage(VOICE_PEERS_MESSAGE, (m: VoicePeersMessage) => p.voicePeers.push(m));
   room.onMessage(VOICE_SIGNAL_MESSAGE, (m: VoiceSignalIn) => p.signals.push(m));
@@ -118,6 +130,7 @@ const stateOf = (p: Player) => p.room.state.players.get(p.room.sessionId)!;
 let guest: Player;
 let mod: Player;
 let admin: Player;
+let newcomer: Player;
 
 beforeAll(async () => {
   // A members-only chunk, and a token gate nobody holds the tokens for.
@@ -160,6 +173,20 @@ beforeAll(async () => {
         },
       },
     }),
+  );
+  // Avatars: one for everyone, one for VIPs, one for ROIDS holders.
+  fs.writeFileSync(
+    path.join(tmp, "avatar-catalog.json"),
+    JSON.stringify([
+      { id: "pepe", name: "Pepe", url: "https://example.com/pepe.glb" },
+      { id: "vip-cat", name: "VIP Cat", url: "https://example.com/cat.glb", access: { roleIds: ["vip"] } },
+      {
+        id: "roid",
+        name: "Roid",
+        url: "https://example.com/roid.glb",
+        access: { requirement: { requirementType: "cft20", ticker: "ROIDS", minAmount: "100" } },
+      },
+    ]),
   );
   fs.writeFileSync(path.join(tmp, "holdings.json"), JSON.stringify({ [TENANT_WALLET]: { cft20: { ROIDS: "500" } } }));
   fs.writeFileSync(
@@ -502,5 +529,59 @@ describe("roles on the game server", () => {
     await until(() => stateOf(visitor).roleName === "");
     expect(stateOf(visitor).tempRoles).toBe(false);
     await visitor.room.leave();
+  });
+
+  it("tells each player which avatars they may wear", async () => {
+    // A fresh account: earlier tests gave the guest a role.
+    newcomer = await join(NEWCOMER);
+    const forGuest = await until(() => newcomer.avatars.at(-1));
+    expect(forGuest.avatars.map((a) => a.id)).toEqual(["sunshine", "pepe", "vip-cat", "roid"]);
+    expect(forGuest.unlocked).toEqual({ sunshine: true, pepe: true, "vip-cat": false, roid: false });
+    expect(forGuest.avatars.find((a) => a.id === "vip-cat")?.accessLabel).toBe("VIP");
+    expect(forGuest.avatars.find((a) => a.id === "roid")?.accessLabel).toBe("≥ 100 ROIDS");
+    expect(forGuest.avatars.find((a) => a.id === "vip-cat")?.unlock).toEqual({ roles: ["VIP"], token: null, price: null });
+
+    // Administrators may wear everything.
+    const forAdmin = await until(() => admin.avatars.at(-1));
+    expect(Object.values(forAdmin.unlocked).every(Boolean)).toBe(true);
+  });
+
+  it("puts on an unlocked avatar for everyone to see, and refuses locked, unknown or rushed picks", async () => {
+    const guest = newcomer;
+    expect(stateOf(guest).vrm).toBe("sunshine");
+
+    guest.room.send(AVATAR_SELECT_MESSAGE, { avatarId: "pepe" });
+    await until(() => stateOf(guest).vrm === "pepe");
+    await until(() => mod.room.state.players.get(guest.room.sessionId)?.vrm === "pepe");
+
+    guest.room.send(AVATAR_SELECT_MESSAGE, { avatarId: "sunshine" });
+    expect(await until(() => guest.avatarRefused.at(-1))).toMatchObject({ avatarId: "sunshine", error: "You're changing avatars too fast." });
+
+    guest.room.send(AVATAR_SELECT_MESSAGE, { avatarId: "vip-cat" });
+    await until(() => guest.avatarRefused.find((r) => r.avatarId === "vip-cat"));
+    guest.room.send(AVATAR_SELECT_MESSAGE, { avatarId: "nope" });
+    await until(() => guest.avatarRefused.find((r) => r.avatarId === "nope"));
+    expect(stateOf(guest).vrm).toBe("pepe");
+
+    await sleep(1100);
+    guest.room.send(AVATAR_SELECT_MESSAGE, { avatarId: "sunshine" });
+    await until(() => stateOf(guest).vrm === "sunshine");
+  });
+
+  it("applies the avatar remembered on the device when joining, if the player may wear it", async () => {
+    const holder = await join(TENANT, { avatarId: "roid" });
+    const visitor = await join(VISITOR, { avatarId: "vip-cat" });
+    try {
+      await until(() => stateOf(holder)?.vrm === "roid");
+      expect(holder.avatars.at(-1)?.unlocked.roid).toBe(true);
+
+      await until(() => visitor.avatars.at(-1));
+      await sleep(100);
+      expect(stateOf(visitor).vrm).toBe("sunshine");
+    } finally {
+      await holder.room.leave().catch(() => {});
+      await visitor.room.leave().catch(() => {});
+      await newcomer?.room.leave().catch(() => {});
+    }
   });
 });

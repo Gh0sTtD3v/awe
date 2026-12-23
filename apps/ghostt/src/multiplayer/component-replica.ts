@@ -150,6 +150,15 @@ export class ComponentReplica<
     return null;
   }
 
+  /** Visit every spawned component with its model. */
+  forEachComponent(visit: (input: { model: TModel; component: TComponent; isLocal: boolean }) => void): void {
+    for (const entry of this.entries.values()) {
+      if (entry.component && !entry.destroyed) {
+        visit({ model: entry.model, component: entry.component, isLocal: entry.isLocal });
+      }
+    }
+  }
+
   /** A remote entry's component, or null if it isn't spawned (or is local). */
   getRemoteComponent(key: string): TComponent | null {
     const entry = this.entries.get(key);

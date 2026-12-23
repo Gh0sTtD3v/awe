@@ -9,18 +9,51 @@ import type { TransformSyncState } from "./transform-sync";
 
 type PlayerAvatarTemplate = AvatarComponent["data"];
 
+/** The model files for an avatar catalog id. */
+export interface AvatarModel {
+  url: string;
+  urlCompressed: string | null;
+}
+
 export type PlayersReplica = ComponentReplica<
   GameState,
   PlayerState,
   AvatarComponent
->;
+> & {
+  /**
+   * Put every player in the model their `vrm` asks for, e.g. once the
+   * catalog arrives or after a change that came in while one was spawning.
+   */
+  syncAvatars(): void;
+};
 
 export function createPlayersReplica(
   room: Room<any, GameState>,
   space: Space,
   playerAvatarTemplate: PlayerAvatarTemplate,
+  /** Model for a `vrm` id; null keeps the template's model. Omit to always use the template. */
+  modelFor: (vrmId: string) => AvatarModel | null = () => null,
 ): PlayersReplica {
   const template = structuredClone(playerAvatarTemplate);
+  /** The model url each avatar was last given, so it is swapped only on a real change. */
+  const applied = new WeakMap<AvatarComponent, string>();
+
+  const resolve = (vrmId: string): AvatarModel => {
+    const model = modelFor(vrmId);
+    return model ?? { url: template.url as string, urlCompressed: (template as any).urlCompressed ?? null };
+  };
+
+  const applyModel = (model: PlayerState, component: AvatarComponent) => {
+    const next = resolve(model.vrm);
+    if (applied.get(component) === next.url) return;
+    applied.set(component, next.url);
+    try {
+      component.setData({ url: next.url, urlCompressed: next.urlCompressed ?? undefined } as any);
+    } catch (err) {
+      console.warn("[Avatars] Couldn't swap a player's model:", (err as Error).message);
+    }
+  };
+
   const spec: ComponentReplicaSpec<
     GameState,
     PlayerState,
@@ -30,10 +63,13 @@ export function createPlayersReplica(
       return player.sessionId === targetRoom.sessionId;
     },
     async createComponent({ model, isLocal, space }) {
+      const avatar = resolve(model.vrm);
       const data = {
         ...structuredClone(template),
         type: "avatar",
         id: `player-${model.sessionId}`,
+        url: avatar.url,
+        urlCompressed: avatar.urlCompressed ?? undefined,
         position: { x: model.x, y: model.y, z: model.z },
         rotation: { x: 0, y: model.rotY, z: 0 },
         animation: model.anim || "idle",
@@ -42,7 +78,9 @@ export function createPlayersReplica(
         script: undefined,
       } as PlayerAvatarTemplate;
 
-      return (await space.components.create(data as any)) as unknown as AvatarComponent;
+      const component = (await space.components.create(data as any)) as unknown as AvatarComponent;
+      applied.set(component, avatar.url);
+      return component;
     },
     getTransform(player): TransformSyncState {
       return {
@@ -52,7 +90,11 @@ export function createPlayersReplica(
       };
     },
     onModelChange({ model, component, isLocal }) {
-      if (!component || isLocal || !model.anim) return;
+      if (!component) return;
+      // The local player too: their model changes only when the server accepts a pick.
+      applyModel(model, component);
+
+      if (isLocal || !model.anim) return;
 
       if (component.data?.animation !== model.anim) {
         // Crossfade out whatever was playing; without stopAll the previous
@@ -62,7 +104,7 @@ export function createPlayersReplica(
     },
   };
 
-  return new ComponentReplica({
+  const replica = new ComponentReplica({
     room,
     stateKey: "players",
     space,
@@ -70,5 +112,11 @@ export function createPlayersReplica(
     transformSync: {
       lockRotation: { x: true, z: true },
     },
-  });
+  }) as PlayersReplica;
+
+  replica.syncAvatars = () => {
+    replica.forEachComponent(({ model, component }) => applyModel(model, component));
+  };
+
+  return replica;
 }

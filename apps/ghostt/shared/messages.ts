@@ -1,3 +1,4 @@
+import type { AvatarCatalogEntry } from "./avatar-catalog";
 import type { ScreenState } from "./screens";
 import type { VoicePeer, VoiceSignal } from "./voice";
 
@@ -362,6 +363,44 @@ const CHAT_STRIP = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g;
 export function cleanChatText(raw: string): string {
   return raw.replace(CHAT_STRIP, "").trim().slice(0, CHAT_MAX_LENGTH).trim();
 }
+
+// ── Avatars ──────────────────────────────────────────────────────────────────
+
+/**
+ * Server → client: every avatar in the catalog and which ones this player may
+ * wear. Sent on join and whenever their access or the catalog changes.
+ */
+export const AVATAR_CATALOG_MESSAGE = "avatar:catalog";
+
+export interface AvatarCatalogMessage {
+  avatars: AvatarCatalogEntry[];
+  /** avatarId → may wear. */
+  unlocked: Record<string, boolean>;
+}
+
+/** Client → server: wear this avatar. Previewing in the picker never sends this. */
+export const AVATAR_SELECT_MESSAGE = "avatar:select";
+
+export interface AvatarSelectMessage {
+  avatarId: string;
+}
+
+export function isAvatarSelectMessage(value: unknown): value is AvatarSelectMessage {
+  if (value == null || typeof value !== "object") return false;
+  const id = (value as AvatarSelectMessage).avatarId;
+  return typeof id === "string" && id.length > 0 && id.length <= 64;
+}
+
+/** Server → client: the avatar asked for wasn't applied. */
+export const AVATAR_REFUSED_MESSAGE = "avatar:refused";
+
+export interface AvatarRefusedMessage {
+  avatarId: string;
+  error: string;
+}
+
+/** Shortest gap between accepted avatar changes from one player. */
+export const AVATAR_CHANGE_MIN_INTERVAL_MS = 1000;
 
 /**
  * Close codes for players removed by moderation. Kept clear of Colyseus's own

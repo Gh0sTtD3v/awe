@@ -49,6 +49,9 @@ import { ScreenSync } from "@/lib/screen-sync";
 import { VoiceClient } from "@/lib/voice-client";
 import { ChatBubbles } from "@/lib/chat-bubbles";
 import { Nametags } from "@/lib/nametags";
+import { AvatarPicker } from "@/lib/avatar-picker";
+import { avatarStore, rememberedAvatar, setAvatarCatalog, setCurrentAvatar } from "@/lib/avatar-store";
+import { DEFAULT_AVATAR, findAvatar } from "../../shared/avatar-catalog";
 import { connectToRoom, disconnectFromRoom, isRoomConnected } from "@/multiplayer/client";
 import {
   createPlayersReplica,
@@ -89,6 +92,10 @@ import {
   type ChatMessage,
   type ChatRefusedMessage,
   type ChatRoomMessage,
+  AVATAR_CATALOG_MESSAGE,
+  AVATAR_REFUSED_MESSAGE,
+  type AvatarCatalogMessage,
+  type AvatarRefusedMessage,
 } from "../../shared/messages";
 import { addChatMessage, setChatError, setChatRoom } from "./chat-store";
 import { describeRequirement, gateFromComponent, pointInGate } from "../../shared/gates";
@@ -246,7 +253,9 @@ const PLAYER_AVATAR_TEMPLATE = {
   renderMode: "default",
   useCpuAnimation: true,
   collider: { enabled: true, rigidbodyType: "PLAYER", colliderType: "CAPSULE" },
-  url: "https://cdn.oncyber.xyz/engine-assets/vrms/sunshine.glb",
+  // The default catalog avatar; players switch to theirs once the catalog arrives.
+  url: DEFAULT_AVATAR.url,
+  urlCompressed: DEFAULT_AVATAR.urlCompressed,
   picture: "",
   awaitAvatarLoading: true,
   awaitPictureLoading: true,
@@ -433,6 +442,10 @@ export class GameScript {
   private inGravityZone = false;
   /** Plays and fades the music of music zones. */
   private music = new MusicPlayer();
+  /** The avatar picker (P): a local preview; only "Use" reaches the server. */
+  private avatarPicker = new AvatarPicker();
+  /** True while the picker has the controls and camera. */
+  private pickerOpen = false;
 
   /**
    * Initialize the game scene.
@@ -451,7 +464,7 @@ export class GameScript {
 
       let room: Room<any>;
       try {
-        room = await connectToRoom(await getAccessToken(), previewRoleFromUrl());
+        room = await connectToRoom(await getAccessToken(), previewRoleFromUrl(), rememberedAvatar());
       } catch (err: any) {
         if (err?.code === BANNED_CLOSE_CODE) setRemoved("You are banned from this world.");
         throw err;
@@ -507,6 +520,12 @@ export class GameScript {
         this.chatBubbles?.show(msg);
       });
       room.onMessage(TELEPORT_FX_MESSAGE, (msg: TeleportFxMessage) => this.onRemoteTeleport(msg));
+      // Avatars: which ones there are and which we may wear.
+      room.onMessage(AVATAR_CATALOG_MESSAGE, (msg: AvatarCatalogMessage) => {
+        setAvatarCatalog(msg.avatars ?? [], msg.unlocked ?? {});
+        this.playersReplica?.syncAvatars();
+      });
+      room.onMessage(AVATAR_REFUSED_MESSAGE, (msg: AvatarRefusedMessage) => showModMessage(msg.error));
       room.onMessage(CHAT_ROOM_MESSAGE, (msg: ChatRoomMessage) => setChatRoom(msg.room));
       room.onMessage(CHAT_REFUSED_MESSAGE, (msg: ChatRefusedMessage) => setChatError(msg.error));
       // A dropped connection (weak signal, saturated link) reconnects on its
@@ -546,11 +565,16 @@ export class GameScript {
         room,
         this.space,
         PLAYER_AVATAR_TEMPLATE,
+        // Until the catalog arrives everyone wears the template (the default avatar).
+        (vrmId) => findAvatar(avatarStore.state.catalog, vrmId) ?? findAvatar(avatarStore.state.catalog, DEFAULT_AVATAR.id),
       );
       this.playersReplica.init();
 
       const playerAvatar = await this.playersReplica.whenLocalComponentReady();
       this.localPlayerAvatar = playerAvatar;
+      // The catalog usually arrives before our avatar exists: put on the
+      // remembered pick now, not when the game loop starts.
+      this.playersReplica.syncAvatars();
 
       // Input system
       this.inputs = createInputs(GAMEPLAY_INPUTS);
@@ -691,6 +715,9 @@ export class GameScript {
   }
 
   dispose() {
+    this.avatarPicker.dispose();
+    this.pickerOpen = false;
+
     // Disconnect from multiplayer
     this.screenSync?.dispose();
     this.screenSync = null;
@@ -739,6 +766,8 @@ export class GameScript {
   }
 
   private setActive(val: boolean) {
+    // Pausing (or anything else taking the controls) leaves the picker unchanged.
+    if (!val) this.avatarPicker.close();
     this.controlsActive = val;
     if (val) {
       this.inputs?.enable();
@@ -753,6 +782,49 @@ export class GameScript {
     }
     if (this.cameraRig) this.cameraRig.active = val;
     if (this.animStateMachine) this.animStateMachine.enabled = val;
+  }
+
+  /**
+   * Open the avatar picker. Only while playing normally: not seated, not in
+   * cinematic mode, not paused.
+   */
+  openAvatarPicker(): void {
+    const room = this.room;
+    const player = this.localPlayerAvatar;
+    const space = this.space;
+    if (!room || !player || !space || !this.controlsActive || this.seatedFrom || this.cinematicRig) return;
+    void this.avatarPicker
+      .open({ room, player, space, setControlsSuspended: (on) => this.setControlsSuspended(on) })
+      .catch((err) => {
+        console.warn("[Avatars] Couldn't open the picker:", err);
+        this.avatarPicker.close();
+      });
+  }
+
+  closeAvatarPicker(): void {
+    this.avatarPicker.close();
+  }
+
+  /** The picker's handle on the game: it drives the camera while open. */
+  getAvatarPicker(): AvatarPicker {
+    return this.avatarPicker;
+  }
+
+  /** Hand the controls and camera to the picker, or take them back. */
+  private setControlsSuspended(suspended: boolean): void {
+    this.pickerOpen = suspended;
+    if (suspended) {
+      this.inputs?.disable();
+      this.mover?.reset();
+      this.animStateMachine?.forceState("idle");
+      if (this.animStateMachine) this.animStateMachine.enabled = false;
+      if (this.cameraRig) this.cameraRig.active = false;
+      return;
+    }
+    if (!this.controlsActive) return;
+    this.inputs?.enable();
+    if (this.animStateMachine) this.animStateMachine.enabled = true;
+    if (this.cameraRig) this.cameraRig.active = !this.cinematicRig;
   }
 
   toggleCinematic(): void {
@@ -889,7 +961,7 @@ export class GameScript {
 
   // Called on fixed timestep for physics (via space.use)
   onFixedUpdate = (dt: number) => {
-    if (!this.controlsActive || !this.inputs || !this.mover) return;
+    if (!this.controlsActive || this.pickerOpen || !this.inputs || !this.mover) return;
 
     this.inputs.update(dt);
 
@@ -1022,6 +1094,7 @@ export class GameScript {
     this.updateSettling();
     this.playersReplica?.update(dt);
     this.nametags?.update(this.room?.state.players, this.room?.sessionId);
+    this.avatarPicker.update(dt);
     this.chatBubbles?.update(dt);
     this.broadcastLocalPlayerState(dt);
     this.syncInfoState(dt);
@@ -1076,6 +1149,12 @@ export class GameScript {
         });
       });
       setPlayers(players);
+
+      // Our model follows the server; picks made while a player was still
+      // spawning are caught here.
+      const self = this.room.state.players.get(localId);
+      if (self) setCurrentAvatar(self.vrm || DEFAULT_AVATAR.id);
+      this.playersReplica?.syncAvatars();
     }
 
     // Loading state is pushed by the chunk transition callbacks, not polled.
@@ -1494,6 +1573,8 @@ export class GameScript {
   ): Promise<boolean> {
     const avatar = this.localPlayerAvatar as any;
     if (!avatar?.rigidBody) return false;
+    // The preview stands where we are; leave it behind unchanged.
+    this.avatarPicker.close();
 
     // Don't stream in a members-only chunk the server will refuse anyway.
     const key = posToChunkKey(pos);

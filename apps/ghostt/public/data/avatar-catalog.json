@@ -1,0 +1,91 @@
+[
+  {
+    "id": "sunshine",
+    "name": "Summer",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmQdEGgHE75rtiC3rppPnbmPauVG7qMiaB6wFdu9aobp9R?filename=sunshine.glb",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmPX6su2ExcPHiC1dKfpJk5aG94sZq7WogBd8Mp4LJ26Ck?filename=1684325990803.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmdjrN7H1bxvc4pUZknYUQabg6MGP3M3cZskz91Gm9yCaZ?filename=summer_dck59g.png"
+  },
+  {
+    "id": "pepe",
+    "name": "Roller Pepe",
+    "url": "https://cyber.mypinata.cloud/ipfs/Qmf7RQDNPffqdiC47reQ3iZeAFqMmP8thwfBqyj4eyfsWr?filename=pepe.glb",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmNdmWdeAKCNi7Fn37JGmctsNReTicKebr1hBo2RX8wj5d?filename=1684325992411.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmVqic3LemhMmftMRf8QqM6wiZYRdeB3LVXeYwC3VKi6SW?filename=pepe_lwmlvg.png"
+  },
+  {
+    "id": "alienking",
+    "name": "Alien King",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmRbQMQkC1xerFdLeT8vH3SLWdAjvj1T59VskdhFfTJFow?filename=1692887729-1692887728.052.vrm",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmbLoVarJb1dNF1rgqUZ28YkgyWyPf79zSq8iJnzPrwQy7?filename=1692887740626.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmVqBA8QPRguanNBvQwUSngCuwxv9hjj4sEhW7LgyXVa8b?filename=alienking_qlvem7.png"
+  },
+  {
+    "id": "chimpers",
+    "name": "Chimpers",
+    "url": "https://cyber.mypinata.cloud/ipfs/Qmcdp2oGeD66QF9KSkAyUnVEfEaUG36RMABNFMCSKB4oA9?filename=1692886018-1692886017.557.vrm",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmXJNAZTzG5DahN5JjWe6n6Jtf3aNe3AY61rHfx9W3cxvR?filename=1692886021612.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmdYYGW4DFYmzyEbDJADQ2G6pmxxi4bRRVknbHoSfj6B2N?filename=monkey_xfannq.png"
+  },
+  {
+    "id": "mfer",
+    "name": "mfer",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmQY6a4vuNeikm4QB8QYvAeQ6NKnuRm91gyzQzZG9CCpgc?filename=1692636949-1692636948.38.vrm",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmaVJPnomrfHsh5fudKw3VhAw8WdPGwy4Qa1udNmk43Jjh?filename=1692636956485.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmP6ufHZyoZ6Y3jcNWQudcmkUg4cryKUY2Ea4A5LecBfxQ?filename=mfer_e0xgle.png"
+  },
+  {
+    "id": "bunny",
+    "name": "Bunny",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmdNmPt1UGcZwXVAjWGpxGverqWjZ3gPBbDNnQ5gBrXLaR?filename=1692637197-1692637196.574.vrm",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmYF7MBeYxQD7Jxmr6L2YAjiPysKEsbvtujjciKXw3gWQ9?filename=1692637206950.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmS9wY4DwE9C7VL4cZnXJoKXX3xvWv4xR2r4FnpxwGkk6f?filename=Bunny_mqpo9j.png"
+  },
+  {
+    "id": "cool-steak",
+    "name": "Cool Steak",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmVTCaEnnyvZ8HFKd6rqtbsSjCtoNtGdCdLAS2p5xLTQPm?filename=cool-steak.glb",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmVt9pfcGozNEboruvC12jdrFQpZddQT3CqbRsJ8MY1mUJ?filename=1684325997903.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmPTUbNeZMwb55skuWBG1wiN65jiGEXXeD2HGME8Hh1SxK?filename=cool-steak.png-1680198304.113.png"
+  },
+  {
+    "id": "froggy",
+    "name": "Froggy",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmTUGp5hmqsm1ymCFYV9jmS7bStN47HXcLX8zFizLurWC9?filename=froggy.glb",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmYYg4LwE1oW1VPi2oicafMYDnYXShzLE5fhAzq6TfY9AH?filename=1684326004985.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmZLt5f6UuXWZm3rhqiNXopXYG2UeyvP67JyW2HpVvZ6F6?filename=froggy.png-1680198304.117.png",
+    "access": {}
+  },
+  {
+    "id": "astrodisco",
+    "name": "Astrodisco",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmebsFg57VYWz2pbqz32E7FC7bkapvzre5xwEGPhZWZTmd?filename=astrodisco.glb",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmecAmNG8b7ZSazJxmWKSmM1RsMob25PRaKjtBSoiKdJxz?filename=1684326006752.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmdXBkGxjRf4eabi4p3esSJSu1Wfhiq3Y4mS1rbsYAT416?filename=astrodisco.png-1680198304.1.png",
+    "access": {}
+  },
+  {
+    "id": "ghost",
+    "name": "Ghost",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmXxNmd24MVvJWYjEde6DXft2pjajCTS9Wdxn2bzRkLPEw?filename=ghost.glb",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmTnX3847iBLQ1RoQKhQ4XFfiyGpSWcExn8mdYyp6YUmcK?filename=1684326056677.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmPecurYKhKuEk2hSbXwDPDyq2tBRi4uBG97PtTJtzD954?filename=ghost.png-1680198304.118.png",
+    "access": {}
+  },
+  {
+    "id": "skull",
+    "name": "Skull",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmXKSKS1Xqt4pftSDkj8Zvk7HWte1u8dYx1YAJpm2VywZo?filename=skull.glb",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmYMYCH7eEiaS7UAco3zdVf2t1yPNfxwEZ22SUmZDxeQKN?filename=1684326046348.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/Qmdfxjy9zMxrPHNLizidLxFNCs9JCei3bAr3srKs6bB7qX?filename=skull.png-1680198304.126.png",
+    "access": {}
+  },
+  {
+    "id": "wolfman",
+    "name": "Wolfman",
+    "url": "https://cyber.mypinata.cloud/ipfs/QmX9JcM25PBDDjc4b696wk8TqhMAP3F9K7HqbXpfznZELF?filename=wolfman.glb",
+    "urlCompressed": "https://cyber.mypinata.cloud/ipfs/QmRDYXK1PL2XEXkLKb9UZotLSar79GtPjU8E732dYSL625?filename=1684326173723.vrm",
+    "image": "https://cyber.mypinata.cloud/ipfs/QmWErQGiXe8oQ5HBoaZauNMWsu6REKeiTKv4vUJEjbEJkp?filename=wolfman.png-1680198304.13.png",
+    "access": {}
+  }
+]

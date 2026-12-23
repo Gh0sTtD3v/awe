@@ -13,6 +13,7 @@ import {
 } from "@/lib/info-store";
 import { getScript } from "@/lib/game-script";
 import { voiceStore } from "@/lib/voice-store";
+import { avatarStore } from "@/lib/avatar-store";
 import { PlayerMenu, type MenuAnchor } from "./player-menu";
 import * as S from "./info-styles";
 
@@ -50,6 +51,7 @@ function releasePointer() {
 
 export function InfoCard() {
   const state = useStore(infoStore);
+  const pickerOpen = useStore(avatarStore).picker.open;
 
   // Toggle with the "I" key.
   useEffect(() => {
@@ -69,8 +71,9 @@ export function InfoCard() {
     <>
       {state.isOpen && <InfoPopup />}
 
-      {/* Persistent circular icon button (bottom-center) with live count. */}
-      <InfoButton online={state.players.length} isOpen={state.isOpen} />
+      {/* Persistent circular icon button (bottom-center) with live count.
+          The avatar picker has its buttons there; it steps aside meanwhile. */}
+      {!pickerOpen && <InfoButton online={state.players.length} isOpen={state.isOpen} />}
     </>
   );
 }
