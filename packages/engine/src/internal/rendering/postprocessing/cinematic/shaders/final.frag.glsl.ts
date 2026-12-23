@@ -111,15 +111,14 @@ vec3 aces( vec3 color ) {
     return clamp( color, 0.0, 1.0 );
 }
 
-// --- Khronos PBR neutral ---
+// --- neutral: Khronos PBR Neutral's highlight shoulder, without its toe ---
+// The toe subtracts up to 0.04 from every dark colour, which crushed shadows
+// compared with the engine's untonemapped look. Below the shoulder colours
+// pass through unchanged.
 
 vec3 neutral( vec3 color ) {
-    const float StartCompression = 0.8 - 0.04;
+    const float StartCompression = 0.8;
     const float Desaturation = 0.15;
-
-    float x = min( color.r, min( color.g, color.b ) );
-    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
-    color -= offset;
 
     float peak = max( color.r, max( color.g, color.b ) );
     if ( peak < StartCompression ) return color;
@@ -195,8 +194,11 @@ void main() {
     float l = gradeLuma( g );
     g = mix( vec3( l ), g, uSaturation );
 
+    // 0 at the centre, 1 in the corners whatever the aspect ratio; the inner
+    // half of the frame is untouched
     vec2 vc = ( vUv - 0.5 ) * vec2( uAspect, 1.0 );
-    g *= 1.0 - uVignette * smoothstep( 0.25, 1.1, length( vc ) * 1.25 );
+    float vr = length( vc ) / length( vec2( uAspect, 1.0 ) * 0.5 );
+    g *= 1.0 - uVignette * smoothstep( 0.55, 1.0, vr );
 
     // film grain (also dithers away banding)
     float noise = hash12( gl_FragCoord.xy + fract( uFrame * 0.6180339 ) * 1000.0 ) - 0.5;

@@ -18,9 +18,10 @@ export const CINEMATIC_DEFAULTS = {
     exposure: 1.0,
 
     /**
-     * "neutral" | "agx" | "aces" | "none". Khronos PBR Neutral keeps authored
-     * colours (saturated skies, stylised albedo) while rolling off HDR highlights;
-     * AgX / ACES are more filmic but desaturate bright colours.
+     * "neutral" | "agx" | "aces" | "none". "neutral" leaves colours below the
+     * highlight shoulder untouched (shadows and mid-tones match the engine's
+     * untonemapped look) and rolls off HDR highlights like Khronos PBR Neutral;
+     * AgX / ACES are more filmic but darken shadows and desaturate bright colours.
      */
     toneMapping: "neutral",
 
@@ -49,7 +50,8 @@ export const CINEMATIC_DEFAULTS = {
         contactShadows: true,
         /** Length of the screen space ray marched towards the sun, in metres. */
         contactShadowLength: 0.45,
-        contactShadowStrength: 0.55,
+        // multiplies all light, so near an object's base it also darkens its cast shadow
+        contactShadowStrength: 0.35,
     },
 
     atmosphere: {
@@ -81,13 +83,14 @@ export const CINEMATIC_DEFAULTS = {
     },
 
     grading: {
-        contrast: 1.04,
+        contrast: 1.0,
         saturation: 1.04,
         /** -1 (cool) .. 1 (warm) */
         temperature: 0.06,
         /** -1 (magenta) .. 1 (green) */
         tint: 0,
-        vignette: 0.22,
+        /** Darkening in the corners; the inner half of the frame is untouched. */
+        vignette: 0.15,
         grain: 0.025,
         chromaticAberration: 0.0012,
     },

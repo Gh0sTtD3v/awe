@@ -231,8 +231,10 @@ export interface CinematicOptions {
     exposure?: number;
 
     /**
-     * Tone mapping curve. `"neutral"` (Khronos PBR Neutral) keeps authored colours;
-     * `"agx"` / `"aces"` are more filmic and desaturate bright colours. Defaults to `"neutral"`.
+     * Tone mapping curve. `"neutral"` only rolls off highlights (Khronos PBR Neutral's
+     * shoulder, without its toe), so shadows and mid-tones match the untonemapped look;
+     * `"agx"` / `"aces"` are more filmic, with darker shadows and less saturated highlights.
+     * Defaults to `"neutral"`.
      */
     toneMapping?: "neutral" | "agx" | "aces" | "none";
 
@@ -269,7 +271,7 @@ export interface CinematicOptions {
         contactShadows?: boolean;
         /** Ray length in metres. Defaults to `0.45`. */
         contactShadowLength?: number;
-        /** 0..1. Defaults to `0.55`. */
+        /** 0..1. Defaults to `0.35`. */
         contactShadowStrength?: number;
     };
 
@@ -307,7 +309,7 @@ export interface CinematicOptions {
     };
 
     grading?: {
-        /** Defaults to `1.04`. */
+        /** Defaults to `1`. */
         contrast?: number;
         /** Defaults to `1.04`. */
         saturation?: number;
@@ -315,7 +317,7 @@ export interface CinematicOptions {
         temperature?: number;
         /** -1 (magenta) .. 1 (green). Defaults to `0`. */
         tint?: number;
-        /** 0..1. Defaults to `0.22`. */
+        /** Corner darkening, 0..1; the inner half of the frame is untouched. Defaults to `0.15`. */
         vignette?: number;
         /** Film grain amount. Defaults to `0.025`. */
         grain?: number;

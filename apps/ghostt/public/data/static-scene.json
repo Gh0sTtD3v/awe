@@ -283,11 +283,11 @@
         "agxLook": "punchy",
         "environmentIntensity": 1,
         "bloom": { "enabled": true, "intensity": 0.04, "threshold": 0, "scatter": 0.7 },
-        "ao": { "enabled": true, "radius": 0.9, "intensity": 1, "contactShadows": true, "contactShadowLength": 0.45, "contactShadowStrength": 0.55 },
+        "ao": { "enabled": true, "radius": 0.9, "intensity": 1, "contactShadows": true, "contactShadowLength": 0.45, "contactShadowStrength": 0.35 },
         "atmosphere": { "enabled": true, "density": 0.0004, "heightFalloff": 0.06, "baseHeight": 0, "sunScattering": 0.5, "maxOpacity": 0.85 },
         "taa": { "enabled": true, "sharpness": 0.35 },
         "motionBlur": { "enabled": true, "intensity": 0.5, "maxBlur": 32 },
-        "grading": { "contrast": 1.04, "saturation": 1.04, "temperature": 0.06, "tint": 0, "vignette": 0.22, "grain": 0.025, "chromaticAberration": 0.0012 }
+        "grading": { "contrast": 1, "saturation": 1.04, "temperature": 0.06, "tint": 0, "vignette": 0.15, "grain": 0.025, "chromaticAberration": 0.0012 }
       }
     },
     "terrain-1769954061436": {
