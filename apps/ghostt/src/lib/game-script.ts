@@ -474,7 +474,7 @@ export class GameScript {
           permissions: msg.permissions ?? [],
           rolePosition: msg.rolePosition ?? 0,
           preview: msg.preview ?? null,
-          assignableRoles: msg.assignableRoles ?? [],
+          roles: msg.roles ?? [],
         });
         this.voice?.setCanSpeak((msg.permissions ?? []).includes("speak"));
         // Lost the permission mid-flight: land.
@@ -485,7 +485,9 @@ export class GameScript {
         void this.leaveRestricted(msg.exit, msg.title, msg.roles.join(", "), "chunk", "server");
       });
       room.onMessage(MOD_RESULT_MESSAGE, (msg: ModResultMessage) => {
-        showModMessage(msg.ok ? (msg.message ?? "Done.") : (msg.error ?? "Refused."));
+        // A plain success (mute, kick, ban) shows in the Players list itself; no toast.
+        if (msg.ok && !msg.message) return;
+        showModMessage(msg.ok ? msg.message! : (msg.error ?? "Refused."));
       });
       // Someone in our chunk is calling everyone over: a newer summon replaces an older one.
       room.onMessage(SUMMON_OFFER_MESSAGE, (msg: SummonOfferMessage) => {
@@ -1059,6 +1061,7 @@ export class GameScript {
           rolePosition: p.rolePosition ?? 0,
           roleIds: p.roleIds ? p.roleIds.split(",") : [],
           hasAccount: !!p.hasAccount,
+          tempRoles: !!p.tempRoles,
           inVoice: !!p.inVoice,
           voiceMuted: !!p.voiceMuted,
           broadcasting: !!p.broadcasting,

@@ -453,8 +453,10 @@ describe("roles on the game server", () => {
 
   it("lets players with Manage Members give and take roles from the Players list", async () => {
     // Only roles below your own are offered, and only with Manage Members.
-    expect(admin.self.at(-1)!.assignableRoles.map((r) => r.id)).toEqual(["moderator", "vip"]);
-    expect(mod.self.at(-1)!.assignableRoles).toEqual([]);
+    const offered = (p: Player) => p.self.at(-1)!.roles.filter((r) => r.assignable).map((r) => r.id);
+    expect(admin.self.at(-1)!.roles.map((r) => r.id)).toEqual(["admin", "moderator", "vip"]);
+    expect(offered(admin)).toEqual(["moderator", "vip"]);
+    expect(offered(mod)).toEqual([]);
 
     const fan = await join("did:privy:fan");
     const results = mod.results.length;
@@ -477,5 +479,28 @@ describe("roles on the game server", () => {
     await until(() => stateOf(fan).roleName === "");
     expect(stateOf(fan).roleIds).toBe("");
     await fan.room.leave();
+  });
+
+  it("gives guests roles for this visit only, never saved", async () => {
+    const visitor = await join(""); // no token: an anonymous guest
+    expect(stateOf(visitor)).toMatchObject({ hasAccount: false, tempRoles: false });
+    const membersBefore = (await access.getAccessStore().read()).members.length;
+
+    admin.room.send(MOD_ROLE_MESSAGE, { sessionId: visitor.room.sessionId, roleId: "vip", on: true });
+    await until(() => stateOf(visitor).roleName === "VIP");
+    expect(stateOf(visitor)).toMatchObject({ roleIds: "vip", tempRoles: true });
+    expect(visitor.self.at(-1)!.roleIds).toEqual(["vip", "everyone"]);
+    expect(admin.results.at(-1)).toEqual({ ok: true, message: "Gave VIP for this visit." });
+    expect((await access.getAccessStore().read()).members.length).toBe(membersBefore);
+
+    // Still only roles below your own.
+    const sent = admin.results.length;
+    admin.room.send(MOD_ROLE_MESSAGE, { sessionId: visitor.room.sessionId, roleId: "admin", on: true });
+    expect(await until(() => admin.results[sent])).toMatchObject({ ok: false });
+
+    admin.room.send(MOD_ROLE_MESSAGE, { sessionId: visitor.room.sessionId, roleId: "vip", on: false });
+    await until(() => stateOf(visitor).roleName === "");
+    expect(stateOf(visitor).tempRoles).toBe(false);
+    await visitor.room.leave();
   });
 });

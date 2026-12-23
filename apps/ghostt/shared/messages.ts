@@ -104,15 +104,17 @@ export interface AccessSelfMessage {
   chunks: Record<string, boolean>;
   /** Set while an admin previews the world as one role; null otherwise. */
   preview: RolePreview | null;
-  /** Roles this player may give or take on others, highest first. Empty without Manage Members. */
-  assignableRoles: AssignableRole[];
+  /** Every role but `everyone`, highest first, for the Players list's Manage menu. */
+  roles: RoleOption[];
 }
 
-export interface AssignableRole {
+export interface RoleOption {
   id: string;
   name: string;
   color: string;
   position: number;
+  /** This player may give or take it: Manage Members and a role below their own. */
+  assignable: boolean;
 }
 
 /** The role an admin is previewing the world as. */

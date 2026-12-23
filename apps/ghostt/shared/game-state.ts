@@ -22,6 +22,8 @@ export class PlayerState extends Schema {
   @type("string") roleIds: string = "";
   /** Signed in with a real account, so roles can be given to them. */
   @type("boolean") hasAccount: boolean = false;
+  /** A guest's roles were given for this visit only; they end when the guest leaves. */
+  @type("boolean") tempRoles: boolean = false;
   /** In voice chat. */
   @type("boolean") inVoice: boolean = false;
   /** Silenced in voice by a moderator (for this session). */

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { useStore } from "@/hooks/use-store";
 import {
   infoStore,
@@ -10,10 +10,10 @@ import {
   setInfoTab,
   type InfoTab,
   type PlayerInfo,
-  type SelfAccess,
 } from "@/lib/info-store";
 import { getScript } from "@/lib/game-script";
 import { voiceStore } from "@/lib/voice-store";
+import { PlayerMenu, type MenuAnchor } from "./player-menu";
 import * as S from "./info-styles";
 
 const ICON =
@@ -186,7 +186,7 @@ function ActionButton({
   tone = "default",
 }: {
   children: ReactNode;
-  onClick: () => void;
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
   tone?: "default" | "danger";
 }) {
   return (
@@ -194,7 +194,7 @@ function ActionButton({
       type="button"
       onClick={(e) => {
         e.stopPropagation();
-        onClick();
+        onClick(e);
       }}
       className={`shrink-0 rounded-full px-3 py-1 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-white ${
         tone === "danger"
@@ -204,6 +204,57 @@ function ActionButton({
     >
       {children}
     </button>
+  );
+}
+
+/** A round icon-only button; `label` is its tooltip and accessible name. */
+function IconButton({
+  children,
+  label,
+  onClick,
+  active = false,
+}: {
+  children: ReactNode;
+  label: string;
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
+  active?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick(e);
+      }}
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-white ${
+        active
+          ? "bg-[#ff6b6b]/20 text-[#ff9b9b] hover:bg-[#ff6b6b]/30"
+          : "bg-white/[0.08] text-white/80 hover:bg-white/[0.16] hover:text-white"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function MicIcon({ off }: { off: boolean }) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+      {off && <path d="M4 4l16 16" />}
+    </svg>
+  );
+}
+
+function CogIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
   );
 }
 
@@ -269,12 +320,16 @@ function PlayerRow({ player }: { player: PlayerInfo }) {
 
   // Mirrors the server: only players ranked below you. The server re-checks.
   const outranks = !!self && !player.isLocal && player.rolePosition < self.rolePosition;
-  const canKick = outranks && self.permissions.includes("kick_members");
-  const canBan = outranks && self.permissions.includes("ban_members");
-  const canMute = outranks && player.inVoice && self.permissions.includes("mute_members");
-  const canAssign =
-    outranks && player.hasAccount && self.permissions.includes("manage_members") && self.assignableRoles.length > 0;
-  const [rolesOpen, setRolesOpen] = useState(false);
+  const abilities = {
+    canKick: outranks && self.permissions.includes("kick_members"),
+    canBan: outranks && self.permissions.includes("ban_members"),
+    canMute: outranks && self.permissions.includes("mute_members"),
+    canAssign: outranks && self.permissions.includes("manage_members"),
+  };
+  const canManage = abilities.canKick || abilities.canBan || abilities.canMute || abilities.canAssign;
+  /** Where the menu opened, while it's open: the cog button, or a right-click. */
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
+  const closeMenuFn = useCallback(() => setMenuAnchor(null), []);
   const speaking = useStore(voiceStore).speaking[player.sessionId] === true;
   const voice = !player.inVoice
     ? null
@@ -285,75 +340,68 @@ function PlayerRow({ player }: { player: PlayerInfo }) {
         : "In voice";
 
   return (
-    <li className="group px-5 py-2 hover:bg-white/[0.04]">
-      <div className="flex items-center gap-3">
-        <PlayerAvatar player={player} speaking={speaking} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-white">
-            {player.name || `Guest ${shortId(player.sessionId)}`}
-            {player.isLocal && <span className="text-white/40"> (you)</span>}
+    <li
+      className={`group flex items-center gap-3 px-5 py-2 hover:bg-white/[0.04] ${menuAnchor ? "bg-white/[0.06]" : ""}`}
+      onContextMenu={(e) => {
+        if (player.isLocal) return;
+        e.preventDefault();
+        setMenuAnchor({ x: e.clientX, y: e.clientY, from: "cursor" });
+      }}
+    >
+      <PlayerAvatar player={player} speaking={speaking} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-white">
+          {player.name || `Guest ${shortId(player.sessionId)}`}
+          {player.isLocal && <span className="text-white/40"> (you)</span>}
+        </p>
+        {voice && (
+          <p className={`text-[12px] ${player.voiceMuted ? "text-[#ff9b9b]" : speaking ? "text-[#4ade80]" : "text-white/40"}`}>
+            {voice}
           </p>
-          {voice && (
-            <p className={`text-[12px] ${player.voiceMuted ? "text-[#ff9b9b]" : speaking ? "text-[#4ade80]" : "text-white/40"}`}>
-              {voice}
-            </p>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-1 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100">
-          {canAssign && (
-            <ActionButton onClick={() => setRolesOpen((o) => !o)}>{rolesOpen ? "Done" : "Roles"}</ActionButton>
-          )}
-          {canMute && (
-            <ActionButton tone="danger" onClick={() => getScript()?.mutePlayer(player.sessionId, !player.voiceMuted)}>
-              {player.voiceMuted ? "Unmute" : "Mute"}
-            </ActionButton>
-          )}
-          {canKick && (
-            <ActionButton tone="danger" onClick={() => getScript()?.kickPlayer(player.sessionId)}>
-              Kick
-            </ActionButton>
-          )}
-          {canBan && (
-            <ActionButton tone="danger" onClick={() => getScript()?.banPlayer(player.sessionId)}>
-              Ban
-            </ActionButton>
-          )}
-          {!player.isLocal && (
-            <ActionButton onClick={() => getScript()?.teleportToPlayer(player.sessionId)}>Teleport</ActionButton>
-          )}
-        </div>
+        )}
       </div>
-      {canAssign && rolesOpen && <RoleChips player={player} roles={self.assignableRoles} />}
-    </li>
-  );
-}
-
-/** Toggle chips for each role we may give; the server re-checks every change. */
-function RoleChips({ player, roles }: { player: PlayerInfo; roles: SelfAccess["assignableRoles"] }) {
-  return (
-    <div className="mt-2 flex flex-wrap gap-1.5 pl-12" role="group" aria-label={`Roles for ${player.name || "player"}`}>
-      {roles.map((r) => {
-        const has = player.roleIds.includes(r.id);
-        return (
-          <button
-            key={r.id}
-            type="button"
-            aria-pressed={has}
-            title={has ? "Remove role" : "Give role"}
-            onClick={(e) => {
-              e.stopPropagation();
-              getScript()?.setPlayerRole(player.sessionId, r.id, !has);
-            }}
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] hover:border-white/40 focus-visible:outline-2 focus-visible:outline-white ${
-              has ? "border-white/20 bg-white/10 text-white" : "border-dashed border-white/15 text-white/45"
-            }`}
+      {/* Shortcuts; the Manage menu has everything, these included. */}
+      <div
+        className={`flex shrink-0 items-center gap-1 ${
+          menuAnchor
+            ? ""
+            : "opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100"
+        }`}
+      >
+        {abilities.canMute && (
+          <IconButton
+            label={player.voiceMuted ? "Unmute" : "Mute"}
+            active={player.voiceMuted}
+            onClick={() => getScript()?.mutePlayer(player.sessionId, !player.voiceMuted)}
           >
-            <span className="h-2 w-2 rounded-full" style={{ background: r.color }} />
-            {r.name}
-          </button>
-        );
-      })}
-    </div>
+            <MicIcon off={player.voiceMuted} />
+          </IconButton>
+        )}
+        {canManage && (
+          <IconButton
+            label="Manage"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setMenuAnchor(menuAnchor ? null : { x: r.right, y: r.top, from: "button" });
+            }}
+          >
+            <CogIcon />
+          </IconButton>
+        )}
+        {!player.isLocal && (
+          <ActionButton onClick={() => getScript()?.teleportToPlayer(player.sessionId)}>Teleport</ActionButton>
+        )}
+      </div>
+      {menuAnchor && !player.isLocal && (
+        <PlayerMenu
+          player={player}
+          anchor={menuAnchor}
+          roles={self.roles}
+          abilities={abilities}
+          onClose={closeMenuFn}
+        />
+      )}
+    </li>
   );
 }
 

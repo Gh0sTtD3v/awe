@@ -18,6 +18,7 @@ import {
   setBanned,
   setMemberRoles,
   setPersonRole,
+  accessWithRoles,
   updateRole,
   validateSubject,
   type AccessData,
@@ -285,6 +286,17 @@ describe("member rules", () => {
     const bannedVip = setBanned(data, alice, ADDR_A, true);
     forbidden(() => removeMember(bannedVip, actor(bannedVip, BOB), ADDR_A));
     expect(removeMember(data, actor(data, BOB), ADDR_A).members.some((m) => m.subject === ADDR_A)).toBe(false);
+  });
+});
+
+describe("accessWithRoles", () => {
+  it("resolves exactly the given roles plus everyone, ignoring unknown ones", () => {
+    const data = world();
+    const a = accessWithRoles(["vip", "helper", "nope"], data);
+    expect(a.roleIds).toEqual(["helper", "vip", "everyone"]);
+    expect(a.topPosition).toBe(2);
+    expect(a.isOwner).toBe(false);
+    expect(accessWithRoles([], data).roleIds).toEqual(["everyone"]);
   });
 });
 

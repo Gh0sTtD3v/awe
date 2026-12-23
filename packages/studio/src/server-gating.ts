@@ -35,6 +35,7 @@ export {
   getOwnerId,
   hasPermission,
   previewAccess,
+  accessWithRoles,
   resolveMember,
   sortRoles,
   setBanned,

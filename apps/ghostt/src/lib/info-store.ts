@@ -1,3 +1,4 @@
+import type { RoleOption } from "../../shared/messages";
 import { Store } from "@/hooks/use-store";
 import type { PortalEntry } from "./portals";
 import type { ScreenState } from "../../shared/screens";
@@ -24,6 +25,8 @@ export interface PlayerInfo {
   roleIds: string[];
   /** Signed in with a real account; guests can't be given roles. */
   hasAccount: boolean;
+  /** A guest whose roles last for this visit only. */
+  tempRoles: boolean;
   inVoice: boolean;
   /** Silenced in voice by a moderator. */
   voiceMuted: boolean;
@@ -38,8 +41,8 @@ export interface SelfAccess {
   rolePosition: number;
   /** The role an admin is previewing the world as, if any. */
   preview: { roleId: string; name: string; color: string } | null;
-  /** Roles we may give or take on lower-ranked players, highest first. */
-  assignableRoles: { id: string; name: string; color: string; position: number }[];
+  /** Every role but `everyone`, highest first; `assignable` = we may give or take it. */
+  roles: RoleOption[];
 }
 
 /** The lift box the local player is standing in, and that lift's floors. */
@@ -220,6 +223,7 @@ function samePlayers(a: PlayerInfo[], b: PlayerInfo[]) {
       p.rolePosition === q.rolePosition &&
       p.roleIds.join(",") === q.roleIds.join(",") &&
       p.hasAccount === q.hasAccount &&
+      p.tempRoles === q.tempRoles &&
       p.inVoice === q.inVoice &&
       p.voiceMuted === q.voiceMuted &&
       p.broadcasting === q.broadcasting

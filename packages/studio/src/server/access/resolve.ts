@@ -92,9 +92,18 @@ export function resolveAccess(
  * "preview as role". An unknown role previews as `everyone` alone.
  */
 export function previewAccess(roleId: string, data: AccessData): ResolvedAccess {
+  return accessWithRoles([roleId], data);
+}
+
+/**
+ * Access as someone holding exactly these roles (plus `everyone`), never the
+ * owner or banned. For admin previews and for temporary roles given to guests
+ * for one visit. Unknown role ids are ignored.
+ */
+export function accessWithRoles(roleIds: string[], data: AccessData): ResolvedAccess {
   return resolveAccess(
-    { userId: "preview", cosmosAddress: null },
-    { ...data, members: [{ subject: "preview", roleIds: [roleId], addedAt: 0 }] },
+    { userId: "with-roles", cosmosAddress: null },
+    { ...data, members: [{ subject: "with-roles", roleIds, addedAt: 0 }] },
     null,
   );
 }

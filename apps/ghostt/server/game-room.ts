@@ -2,6 +2,7 @@ import { Client, Room, ServerError } from "colyseus";
 import {
   AccessError,
   accessFor,
+  accessWithRoles,
   canManageRole,
   cosmosAddressOf,
   EVERYONE_ROLE_ID,
@@ -129,6 +130,11 @@ interface GateSession {
    * their real access includes `administrator`.
    */
   previewRoleId: string | null;
+  /**
+   * Roles given to a guest (no account) for this visit only. Never saved;
+   * dropped when they leave or sign in, when their account's roles apply.
+   */
+  tempRoleIds: string[];
   /** gateId → may enter. Missing means "not decided yet" and is denied. */
   access: Record<string, boolean>;
   lastAccepted: Vec3 | null;
@@ -379,6 +385,8 @@ export class GameRoom extends Room<{ state: GameState }> {
     session.lastAuthUpdateAt = Date.now();
 
     session.identity = await identifyAccessToken(session.pendingToken);
+    // Signed in: their account's roles take over from any given for the visit.
+    if (session.identity) session.tempRoleIds = [];
     // A fresh sign-in (or a just-linked wallet) deserves a fresh lookup.
     const address = await cosmosAddressOf(session.identity, { fresh: true });
     if (address) invalidateHoldings(address);
@@ -419,6 +427,7 @@ export class GameRoom extends Room<{ state: GameState }> {
       identity: client.auth?.identity ?? null,
       roles: client.auth?.roles ?? EVERYONE_ONLY,
       previewRoleId: client.auth?.previewRoleId ?? null,
+      tempRoleIds: [],
       access: {},
       lastAccepted: null,
       lastDeniedAt: 0,
@@ -501,6 +510,9 @@ export class GameRoom extends Room<{ state: GameState }> {
       console.warn("[Access]", (err as Error).message);
       return;
     }
+    // A guest's roles for this visit. Anonymous only, so they can't stack on an account.
+    const temp = !session.identity && session.tempRoleIds.length > 0;
+    if (temp) real = accessWithRoles(session.tempRoleIds, data);
 
     if (real.banned) {
       client.leave(BANNED_CLOSE_CODE, "You are banned from this world.");
@@ -525,7 +537,7 @@ export class GameRoom extends Room<{ state: GameState }> {
 
     session.roles = roles;
     session.access = Object.fromEntries(entries);
-    this.showRole(client.sessionId, roles, data, accountOf(session.identity) !== null);
+    this.showRole(client.sessionId, roles, data, accountOf(session.identity) !== null, temp);
 
     client.send(GATE_ACCESS_MESSAGE, { access: session.access } satisfies GateAccessMessage);
     client.send(ACCESS_SELF_MESSAGE, {
@@ -543,20 +555,25 @@ export class GameRoom extends Room<{ state: GameState }> {
             color: previewRole?.color ?? "",
           }
         : null,
-      assignableRoles: hasPermission(roles, "manage_members")
-        ? sortRoles(data.roles)
-            .filter((r) => r.id !== EVERYONE_ROLE_ID && canManageRole(roles, r))
-            .map(({ id, name, color, position }) => ({ id, name, color, position }))
-        : [],
+      roles: sortRoles(data.roles)
+        .filter((r) => r.id !== EVERYONE_ROLE_ID)
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          color: r.color,
+          position: r.position,
+          assignable: hasPermission(roles, "manage_members") && canManageRole(roles, r),
+        })),
     } satisfies AccessSelfMessage);
   }
 
   /** Put the player's highest role on their public state, for the Players list. */
-  private showRole(sessionId: string, roles: ResolvedAccess, data: AccessData, hasAccount: boolean) {
+  private showRole(sessionId: string, roles: ResolvedAccess, data: AccessData, hasAccount: boolean, tempRoles: boolean) {
     const player = this.state.players.get(sessionId);
     if (!player) return;
 
     player.hasAccount = hasAccount;
+    player.tempRoles = tempRoles;
     player.roleIds = roles.roleIds.filter((id) => id !== EVERYONE_ROLE_ID).join(",");
     const top = roles.isOwner ? null : sortRoles(data.roles).find((r) => roles.roleIds.includes(r.id));
     player.roleId = roles.isOwner ? "owner" : (top?.id ?? EVERYONE_ROLE_ID);
@@ -822,8 +839,9 @@ export class GameRoom extends Room<{ state: GameState }> {
     if (target.roles.isOwner || rankOf(target.roles) >= rankOf(actor.roles)) {
       return reply({ ok: false, error: "Their highest role isn't below yours." });
     }
+    if (!target.identity) return this.setGuestRole(client, actor, target, targetSessionId, roleId, on);
     const account = accountOf(target.identity);
-    if (!account) return reply({ ok: false, error: "Guests need to sign in before they can get a role." });
+    if (!account) return reply({ ok: false, error: "The shared dev user can't be given roles." });
 
     let roleName = roleId;
     try {
@@ -845,6 +863,45 @@ export class GameRoom extends Room<{ state: GameState }> {
 
     console.log(`[Moderation] ${client.sessionId} ${on ? "gave" : "took"} role ${roleId} ${on ? "to" : "from"} ${targetSessionId}`);
     reply({ ok: true, message: on ? `Gave ${roleName}.` : `Removed ${roleName}.` });
+  }
+
+  /**
+   * A guest has no account to save a role on, so it lives on their session for
+   * this visit. Same checks as a saved role; the caller has checked rank.
+   */
+  private async setGuestRole(
+    client: Client,
+    actor: GateSession,
+    target: GateSession,
+    targetSessionId: string,
+    roleId: string,
+    on: boolean,
+  ) {
+    const reply = (msg: ModResultMessage) => client.send(MOD_RESULT_MESSAGE, msg);
+
+    let data: AccessData;
+    try {
+      data = await getAccessStore().read();
+    } catch {
+      return reply({ ok: false, error: "Couldn't read the roles." });
+    }
+    const role = data.roles.find((r) => r.id === roleId);
+    if (!role || role.id === EVERYONE_ROLE_ID) return reply({ ok: false, error: "That role no longer exists." });
+    if (!canManageRole(actor.roles, role)) {
+      return reply({ ok: false, error: `"${role.name}" is not below your highest role.` });
+    }
+
+    const targetClient = this.clients.find((c) => c.sessionId === targetSessionId);
+    if (!targetClient || this.sessions.get(targetSessionId) !== target) {
+      return reply({ ok: false, error: "That player has left." });
+    }
+    target.tempRoleIds = on
+      ? [...new Set([...target.tempRoleIds, roleId])]
+      : target.tempRoleIds.filter((id) => id !== roleId);
+    await this.refreshAccess(targetClient);
+
+    console.log(`[Moderation] ${client.sessionId} ${on ? "gave" : "took"} visit role ${roleId} ${on ? "to" : "from"} guest ${targetSessionId}`);
+    reply({ ok: true, message: on ? `Gave ${role.name} for this visit.` : `Removed ${role.name}.` });
   }
 
   private async moderate(client: Client, targetSessionId: string, action: "kick" | "ban") {
