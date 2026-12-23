@@ -9,6 +9,8 @@ export class PlayerState extends Schema {
   @type("string") avatar: string = "";
   /** Avatar catalog id of the 3D model worn (see shared/avatar-catalog.ts). */
   @type("string") vrm: string = DEFAULT_AVATAR_ID;
+  /** Size of the avatar the player chose (see clampAvatarScale). */
+  @type("float32") avatarScale: number = 1;
   @type("float32") x: number = 0;
   @type("float32") y: number = 0;
   @type("float32") z: number = 0;

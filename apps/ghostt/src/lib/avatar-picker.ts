@@ -8,11 +8,18 @@
 import type { Room } from "@colyseus/sdk";
 import { Camera, type AvatarComponent, type Space } from "@oncyberio/engine";
 import { Quaternion, Vector3, type Object3D } from "three";
-import { avatarOrDefault } from "../../shared/avatar-catalog";
+import { AVATAR_SCALE_STEP, avatarOrDefault, clampAvatarScale } from "../../shared/avatar-catalog";
 import { AVATAR_SELECT_MESSAGE, type AvatarSelectMessage } from "../../shared/messages";
 import { AvatarHologram } from "./avatar-hologram";
 import { AvatarMist } from "./avatar-mist";
-import { avatarStore, pickerOrder, rememberAvatar, updatePicker } from "./avatar-store";
+import {
+  avatarCooldownLeft,
+  avatarStore,
+  pickerOrder,
+  rememberAvatar,
+  startAvatarCooldown,
+  updatePicker,
+} from "./avatar-store";
 
 /**
  * Framing, as multiples of the preview's height: camera distance, eye height
@@ -23,6 +30,12 @@ const CAMERA_HEIGHT = 0.62;
 const LOOK_HEIGHT = 0.5;
 /** Used until the preview can be measured. */
 const FALLBACK_HEIGHT = 1.8;
+/**
+ * The camera frames the model as if it were this much bigger than at 100%:
+ * room for the largest size, and the framing doesn't follow the chosen size,
+ * so smaller and taller really look it.
+ */
+const FRAME_SCALE = 1.1;
 /** VRMs face the opposite way to the angle the mover uses. */
 const MODEL_FORWARD = Math.PI;
 /** How fast the camera eases into place (per second). */
@@ -64,7 +77,7 @@ export class AvatarPicker {
   private swapping = false;
   private savedCamera: { position: Vector3; quaternion: Quaternion } | null = null;
   private facing = 0;
-  /** Height of the preview model (m). */
+  /** Height of the preview model at 100% (m). */
   private height = FALLBACK_HEIGHT;
   private turn = 0;
   private dragging = false;
@@ -84,8 +97,8 @@ export class AvatarPicker {
     this.host = host;
 
     const { player, space } = host;
-    const currentId = avatarStore.state.currentId;
-    updatePicker({ open: true, stagedId: currentId, loading: true, error: null });
+    const { currentId, currentScale } = avatarStore.state;
+    updatePicker({ open: true, stagedId: currentId, stagedScale: currentScale, loading: true, error: null });
 
     host.setControlsSuspended(true);
     try {
@@ -115,7 +128,7 @@ export class AvatarPicker {
       urlCompressed: entry.urlCompressed ?? undefined,
       position: { x: at.x, y: at.y, z: at.z },
       rotation: { x: 0, y: this.facing + MODEL_FORWARD, z: 0 },
-      scale: { x: 1, y: 1, z: 1 },
+      scale: { x: currentScale, y: currentScale, z: currentScale },
       animation: "idle",
       useCpuAnimation: true,
       awaitAvatarLoading: true,
@@ -157,6 +170,23 @@ export class AvatarPicker {
     this.preview(next.id);
   }
 
+  /** Show the preview at another size (clamped to the allowed range). Sends nothing. */
+  setSize(scale: number): void {
+    if (!this.isOpen) return;
+    const next = clampAvatarScale(scale);
+    updatePicker({ stagedScale: next });
+    try {
+      if (this.stage) this.stage.avatarScale = next;
+    } catch {
+      // Destroyed meanwhile.
+    }
+  }
+
+  /** Grow (+1) or shrink (-1) the preview by one step. */
+  resize(steps: number): void {
+    this.setSize(avatarStore.state.picker.stagedScale + steps * AVATAR_SCALE_STEP);
+  }
+
   /** Turn the preview by a drag of `dx` pixels. */
   drag(dx: number, active: boolean): void {
     this.dragging = active;
@@ -165,13 +195,19 @@ export class AvatarPicker {
 
   /** Wear the staged avatar: the only thing that talks to the server. */
   confirm(): boolean {
-    const { stagedId } = avatarStore.state.picker;
-    const { unlocked, currentId } = avatarStore.state;
+    const { stagedId, stagedScale } = avatarStore.state.picker;
+    const { unlocked, currentId, currentScale } = avatarStore.state;
     if (!this.isOpen || !this.host || !unlocked[stagedId]) return false;
-    if (stagedId !== currentId) {
-      this.host.room.send(AVATAR_SELECT_MESSAGE, { avatarId: stagedId } satisfies AvatarSelectMessage);
+    if (stagedId !== currentId || stagedScale !== currentScale) {
+      // Cooling down after the last change: the button says how long.
+      if (avatarCooldownLeft() > 0) return false;
+      this.host.room.send(AVATAR_SELECT_MESSAGE, {
+        avatarId: stagedId,
+        scale: stagedScale,
+      } satisfies AvatarSelectMessage);
+      startAvatarCooldown();
     }
-    rememberAvatar(stagedId);
+    rememberAvatar(stagedId, stagedScale);
     this.close();
     return true;
   }
@@ -230,7 +266,7 @@ export class AvatarPicker {
 
     // Ease the camera to the front of the preview.
     const camera = Camera.current;
-    const h = this.height;
+    const h = this.height * FRAME_SCALE;
     cameraTarget.set(
       at.x + Math.sin(this.facing) * CAMERA_DISTANCE * h,
       at.y + CAMERA_HEIGHT * h,
@@ -327,12 +363,15 @@ export class AvatarPicker {
   private measure(): void {
     let height = FALLBACK_HEIGHT;
     try {
-      const measured = this.stage?.getDimensions().y;
+      // Measured at whatever size it's shown at: back to 100%.
+      const shownAt = this.stage?.scale.x || 1;
+      const measured = (this.stage?.getDimensions().y ?? 0) / shownAt;
       if (measured && Number.isFinite(measured) && measured > 0.3) height = Math.min(measured, 6);
     } catch {
       // Not measurable (no model yet): keep the fallback.
     }
     this.height = height;
+    // The mist fits the model at 100%: it doesn't follow the chosen size.
     this.mist?.fit(height);
   }
 

@@ -5,7 +5,28 @@ import { useStore } from "@/hooks/use-store";
 import { useTouchScreen } from "@/hooks/use-touch-screen";
 import { getScript } from "../lib/game-script";
 import { avatarStore, pickerOrder } from "../lib/avatar-store";
-import type { AvatarCatalogEntry, AvatarUnlockLabels } from "../../shared/avatar-catalog";
+import {
+  AVATAR_SCALE_MAX,
+  AVATAR_SCALE_MIN,
+  AVATAR_SCALE_STEP,
+  type AvatarCatalogEntry,
+  type AvatarUnlockLabels,
+} from "../../shared/avatar-catalog";
+
+/** Whole seconds left on the avatar change cooldown (0 when ready), ticking while it runs. */
+function useCooldownSeconds(): number {
+  const { cooldownUntil } = useStore(avatarStore);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) return;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= cooldownUntil) clearInterval(timer);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [cooldownUntil]);
+  return Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+}
 
 const TOGGLE_KEY = "KeyP";
 
@@ -17,7 +38,12 @@ const TOGGLE_KEY = "KeyP";
 function keysTakenElsewhere(e: KeyboardEvent): boolean {
   let el = document.activeElement as HTMLElement | null;
   while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement as HTMLElement;
-  if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) {
+  const textField =
+    (el?.tagName === "INPUT" && (el as HTMLInputElement).type !== "range") ||
+    el?.tagName === "TEXTAREA" ||
+    el?.tagName === "SELECT" ||
+    !!el?.isContentEditable;
+  if (textField) {
     return true;
   }
   const target = (e.composedPath()[0] ?? e.target) as Element | null;
@@ -67,6 +93,14 @@ export function AvatarPicker() {
         case "KeyD":
           picker()?.step(1);
           break;
+        case "ArrowUp":
+        case "KeyW":
+          picker()?.resize(1);
+          break;
+        case "ArrowDown":
+        case "KeyS":
+          picker()?.resize(-1);
+          break;
         case "Enter":
         case "NumpadEnter":
           if (!e.repeat) picker()?.confirm();
@@ -89,13 +123,15 @@ export function AvatarPicker() {
 
 function PickerOverlay() {
   const store = useStore(avatarStore);
-  const { picker: state, unlocked, currentId } = store;
+  const { picker: state, unlocked, currentId, currentScale } = store;
   const isTouch = useTouchScreen();
   const order = pickerOrder(store);
   const index = order.findIndex((a) => a.id === state.stagedId);
   const staged = index >= 0 ? order[index] : null;
   const locked = !!staged && !unlocked[staged.id];
-  const wearing = state.stagedId === currentId;
+  const wearing = state.stagedId === currentId && state.stagedScale === currentScale;
+  const cooldown = useCooldownSeconds();
+  const coolingDown = cooldown > 0 && !locked && !wearing;
 
   return (
     <>
@@ -132,7 +168,9 @@ function PickerOverlay() {
 
       {/* Name and status in big type over the scene, buttons floating under it. */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[46] flex flex-col items-center bg-gradient-to-t from-black/70 via-black/30 to-transparent px-4 pb-8 pt-24 text-white">
-        <div className="text-[11px] font-bold uppercase tracking-[0.35em] text-white/60">
+        <SizeGauge scale={state.stagedScale} keys={!isTouch} />
+
+        <div className="mt-5 text-[11px] font-bold uppercase tracking-[0.35em] text-white/60">
           Avatar {index >= 0 ? index + 1 : "–"} / {order.length}
         </div>
         <h2
@@ -167,8 +205,8 @@ function PickerOverlay() {
           <HoverButton
             delay={0}
             primary
-            disabled={locked || wearing || state.loading}
-            label={locked ? "Locked" : "Equip this avatar"}
+            disabled={locked || wearing || state.loading || coolingDown}
+            label={locked ? "Locked" : coolingDown ? `Equip again in ${cooldown} seconds` : "Equip this avatar"}
             onClick={() => picker()?.confirm()}
           >
             {locked ? (
@@ -177,6 +215,8 @@ function PickerOverlay() {
               </>
             ) : wearing ? (
               "Equipped"
+            ) : coolingDown ? (
+              <span className="tabular-nums">Wait {cooldown}s</span>
             ) : (
               <>
                 {!isTouch && <Kbd dark>Enter</Kbd>}
@@ -240,6 +280,101 @@ function HoverButton({
       >
         {children}
       </button>
+    </div>
+  );
+}
+
+/** The sizes on the gauge, smallest first: one block each. */
+const SIZE_STEPS = Array.from(
+  { length: Math.round((AVATAR_SCALE_MAX - AVATAR_SCALE_MIN) / AVATAR_SCALE_STEP) + 1 },
+  (_, i) => Math.round((AVATAR_SCALE_MIN + i * AVATAR_SCALE_STEP) * 100) / 100,
+);
+
+/**
+ * Avatar size as a game gauge: a bar of blocks filled up to the size, with a
+ * round knob showing the value. Click or drag along it, tap the end blocks,
+ * or ↑/↓. Only the preview changes until Equip.
+ */
+function SizeGauge({ scale, keys }: { scale: number; keys: boolean }) {
+  const bar = useRef<HTMLDivElement>(null);
+  const dragging = useRef<number | null>(null);
+  const current = SIZE_STEPS.findIndex((s) => Math.abs(s - scale) < 1e-6);
+  const index = current < 0 ? SIZE_STEPS.indexOf(1) : current;
+
+  // The block under the pointer, by position along the bar.
+  const pick = (clientX: number) => {
+    const rect = bar.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const share = Math.min(0.999, Math.max(0, (clientX - rect.left) / rect.width));
+    picker()?.setSize(SIZE_STEPS[Math.floor(share * SIZE_STEPS.length)]);
+  };
+
+  const end =
+    "flex h-7 w-7 shrink-0 items-center justify-center bg-white/15 text-sm font-black text-white/80 transition hover:bg-white/30 active:scale-90 disabled:opacity-25";
+
+  return (
+    <div className="pointer-events-auto flex flex-col items-center">
+      <div className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.4em] text-white/70 [text-shadow:0_1px_3px_rgba(0,0,0,0.8)]">
+        Size
+        {keys && <span className="tracking-normal text-white/40">↑ ↓</span>}
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-label="Smaller"
+          className={`${end} rounded-l-md`}
+          disabled={index <= 0}
+          onClick={() => picker()?.resize(-1)}
+        >
+          −
+        </button>
+        <div
+          ref={bar}
+          role="slider"
+          aria-label="Avatar size"
+          aria-valuemin={Math.round(AVATAR_SCALE_MIN * 100)}
+          aria-valuemax={Math.round(AVATAR_SCALE_MAX * 100)}
+          aria-valuenow={Math.round(scale * 100)}
+          aria-valuetext={`${Math.round(scale * 100)}%`}
+          className="relative flex h-7 cursor-pointer touch-none items-center gap-[3px]"
+          onPointerDown={(e) => {
+            dragging.current = e.pointerId;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            pick(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (dragging.current === e.pointerId) pick(e.clientX);
+          }}
+          onPointerUp={() => (dragging.current = null)}
+          onPointerCancel={() => (dragging.current = null)}
+        >
+          {SIZE_STEPS.map((step, i) => (
+            <span
+              key={step}
+              className={`relative flex h-5 w-4 items-center justify-center transition-colors duration-150 sm:w-5 ${
+                i <= index
+                  ? "bg-white/80 shadow-[0_0_10px_rgba(200,240,255,0.45)]"
+                  : "bg-white/15"
+              } ${step === 1 ? "outline outline-1 outline-offset-2 outline-white/30" : ""}`}
+            >
+              {i === index && (
+                <span className="absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-black/70 text-[13px] font-black tabular-nums text-white shadow-[0_0_0_3px_rgba(190,240,255,0.35),0_6px_16px_rgba(0,0,0,0.5)] backdrop-blur-sm">
+                  {Math.round(step * 100)}
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+        <button
+          type="button"
+          aria-label="Bigger"
+          className={`${end} rounded-r-md`}
+          disabled={index >= SIZE_STEPS.length - 1}
+          onClick={() => picker()?.resize(1)}
+        >
+          +
+        </button>
+      </div>
     </div>
   );
 }
@@ -351,18 +486,50 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
 }
 
 /** Drag anywhere on the world to turn the preview. */
+/** A flick counts as a swipe: at least this far (px)... */
+const SWIPE_MIN_PX = 50;
+/** ...within this long (ms)... */
+const SWIPE_MAX_MS = 350;
+/** ...and mostly sideways (horizontal travel over vertical). */
+const SWIPE_RATIO = 1.5;
+
 function TurnSurface() {
-  const last = useRef<{ id: number; x: number } | null>(null);
-  const end = () => {
+  const last = useRef<{
+    id: number;
+    x: number;
+    startX: number;
+    startY: number;
+    startAt: number;
+    touch: boolean;
+  } | null>(null);
+  const end = (e: React.PointerEvent, cancelled: boolean) => {
+    const drag = last.current;
     last.current = null;
     picker()?.drag(0, false);
+    if (!drag || drag.id !== e.pointerId || cancelled || !drag.touch) return;
+
+    // Touch screens: a quick sideways flick browses, like a carousel
+    // (swipe left for the next avatar). A slow drag only turns the preview.
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const quick = performance.now() - drag.startAt <= SWIPE_MAX_MS;
+    if (quick && Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) >= Math.abs(dy) * SWIPE_RATIO) {
+      picker()?.step(dx < 0 ? 1 : -1);
+    }
   };
   return (
     <div
       className="fixed inset-0 z-[44] cursor-grab active:cursor-grabbing"
       style={{ touchAction: "none" }}
       onPointerDown={(e) => {
-        last.current = { id: e.pointerId, x: e.clientX };
+        last.current = {
+          id: e.pointerId,
+          x: e.clientX,
+          startX: e.clientX,
+          startY: e.clientY,
+          startAt: performance.now(),
+          touch: e.pointerType === "touch" || e.pointerType === "pen",
+        };
         e.currentTarget.setPointerCapture(e.pointerId);
         picker()?.drag(0, true);
       }}
@@ -371,8 +538,8 @@ function TurnSurface() {
         picker()?.drag(e.clientX - last.current.x, true);
         last.current.x = e.clientX;
       }}
-      onPointerUp={end}
-      onPointerCancel={end}
+      onPointerUp={(e) => end(e, false)}
+      onPointerCancel={(e) => end(e, true)}
     />
   );
 }

@@ -210,3 +210,16 @@ export async function mayWearAvatar(
   if (entry.shop && owns(entry.id)) return true;
   return entry.access?.requirement ? meetsRequirement(entry.access.requirement) : false;
 }
+
+/** Avatar size players may choose, as a scale of the model (1 = as made). */
+export const AVATAR_SCALE_MIN = 0.75;
+export const AVATAR_SCALE_MAX = 1.25;
+export const AVATAR_SCALE_STEP = 0.05;
+
+/** A size from a player: clamped to the allowed range and snapped to the step. Junk → 1. */
+export function clampAvatarScale(value: unknown): number {
+  const n = typeof value === "number" && Number.isFinite(value) ? value : 1;
+  const snapped = Math.round(n / AVATAR_SCALE_STEP) * AVATAR_SCALE_STEP;
+  const clamped = Math.min(AVATAR_SCALE_MAX, Math.max(AVATAR_SCALE_MIN, snapped));
+  return Math.round(clamped * 100) / 100;
+}

@@ -38,6 +38,7 @@ const VERT = /* glsl */ `
   varying vec2 vUv;
   varying float vLife;
   varying float vSeed;
+  varying float vCover;
 
   void main() {
     float life = fract(aSeed.z + uTime * aMotion.x);
@@ -46,6 +47,12 @@ const VERT = /* glsl */ `
     vec3 center = vec3(cos(angle) * radius, life * uHeight * aMotion.y, sin(angle) * radius);
 
     vec4 mv = modelViewMatrix * vec4(center, 1.0);
+
+    // How much this puff sits between the camera and the avatar's body:
+    // nearer than the column's axis, and above the ground mist.
+    vec4 axis = modelViewMatrix * vec4(0.0, center.y, 0.0, 1.0);
+    float front = clamp((mv.z - axis.z) / max(uRadius, 0.001), 0.0, 1.0);
+    vCover = front * smoothstep(0.12, 0.3, center.y / max(uHeight, 0.001));
     float size = aSeed.w * uScale * (0.55 + 0.9 * life);
     float spin = aSeed.x * 3.0 + uTime * 0.15;
     vec2 corner = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * position.xy;
@@ -67,6 +74,7 @@ const FRAG = /* glsl */ `
   varying vec2 vUv;
   varying float vLife;
   varying float vSeed;
+  varying float vCover;
 
   float hash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -100,6 +108,9 @@ const FRAG = /* glsl */ `
     float n = fbm(vUv * 3.0 + vSeed * 7.0 + uTime * 0.12);
     float lifeFade = smoothstep(0.0, 0.18, vLife) * smoothstep(1.0, 0.5, vLife);
     float alpha = puff * puff * (0.35 + 0.8 * n) * lifeFade * uOpacity * uDensity;
+    // Thin in front of the body, so the smoke wraps the avatar instead of
+    // covering it (worst on narrow portrait screens).
+    alpha *= 1.0 - 0.8 * vCover;
     if (alpha < 0.003) discard;
     gl_FragColor = vec4(mix(uShade, uColor, n), alpha);
   }
@@ -175,7 +186,8 @@ export class AvatarMist {
   fit(height: number): void {
     const u = this.mesh.material.uniforms;
     const h = Math.max(1, height);
-    u.uHeight.value = h * 1.05;
+    // Tops out around the shoulders; the puffs grow as they rise.
+    u.uHeight.value = h * 0.8;
     u.uRadius.value = Math.max(0.6, h * 0.4);
     u.uScale.value = h / 2.1;
   }

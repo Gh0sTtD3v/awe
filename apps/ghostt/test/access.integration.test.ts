@@ -566,14 +566,25 @@ describe("roles on the game server", () => {
     await sleep(1100);
     guest.room.send(AVATAR_SELECT_MESSAGE, { avatarId: "sunshine" });
     await until(() => stateOf(guest).vrm === "sunshine");
-  });
+
+    // Size alone is a change too; out-of-range sizes are clamped.
+    await sleep(1100);
+    guest.room.send(AVATAR_SELECT_MESSAGE, { avatarId: "sunshine", scale: 0.8 });
+    await until(() => Math.abs(stateOf(guest).avatarScale - 0.8) < 0.001);
+    await sleep(1100);
+    guest.room.send(AVATAR_SELECT_MESSAGE, { avatarId: "sunshine", scale: 40 });
+    await until(() => Math.abs(stateOf(guest).avatarScale - 1.25) < 0.001);
+  }, 20_000);
 
   it("applies the avatar remembered on the device when joining, if the player may wear it", async () => {
-    const holder = await join(TENANT, { avatarId: "roid" });
-    const visitor = await join(VISITOR, { avatarId: "vip-cat" });
+    const holder = await join(TENANT, { avatarId: "roid", avatarScale: 1.2 });
+    const visitor = await join(VISITOR, { avatarId: "vip-cat", avatarScale: 0.1 });
     try {
       await until(() => stateOf(holder)?.vrm === "roid");
       expect(holder.avatars.at(-1)?.unlocked.roid).toBe(true);
+      // The remembered size comes along, kept within range.
+      expect(stateOf(holder).avatarScale).toBeCloseTo(1.2, 3);
+      expect(stateOf(visitor).avatarScale).toBeCloseTo(0.75, 3);
 
       await until(() => visitor.avatars.at(-1));
       await sleep(100);

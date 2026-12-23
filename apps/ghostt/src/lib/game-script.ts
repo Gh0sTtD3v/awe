@@ -50,7 +50,14 @@ import { VoiceClient } from "@/lib/voice-client";
 import { ChatBubbles } from "@/lib/chat-bubbles";
 import { Nametags } from "@/lib/nametags";
 import { AvatarPicker } from "@/lib/avatar-picker";
-import { avatarStore, rememberedAvatar, setAvatarCatalog, setCurrentAvatar } from "@/lib/avatar-store";
+import { SmokeBomb } from "@/lib/smoke-bomb";
+import {
+  avatarStore,
+  rememberedAvatar,
+  rememberedAvatarScale,
+  setAvatarCatalog,
+  setCurrentAvatar,
+} from "@/lib/avatar-store";
 import { DEFAULT_AVATAR, findAvatar } from "../../shared/avatar-catalog";
 import { connectToRoom, disconnectFromRoom, isRoomConnected } from "@/multiplayer/client";
 import {
@@ -444,6 +451,8 @@ export class GameScript {
   private music = new MusicPlayer();
   /** The avatar picker (P): a local preview; only "Use" reaches the server. */
   private avatarPicker = new AvatarPicker();
+  /** Smoke bombs still blowing away, from players changing avatar. */
+  private smokeBombs: SmokeBomb[] = [];
   /** True while the picker has the controls and camera. */
   private pickerOpen = false;
 
@@ -464,7 +473,12 @@ export class GameScript {
 
       let room: Room<any>;
       try {
-        room = await connectToRoom(await getAccessToken(), previewRoleFromUrl(), rememberedAvatar());
+        room = await connectToRoom(
+          await getAccessToken(),
+          previewRoleFromUrl(),
+          rememberedAvatar(),
+          rememberedAvatarScale(),
+        );
       } catch (err: any) {
         if (err?.code === BANNED_CLOSE_CODE) setRemoved("You are banned from this world.");
         throw err;
@@ -567,6 +581,7 @@ export class GameScript {
         PLAYER_AVATAR_TEMPLATE,
         // Until the catalog arrives everyone wears the template (the default avatar).
         (vrmId) => findAvatar(avatarStore.state.catalog, vrmId) ?? findAvatar(avatarStore.state.catalog, DEFAULT_AVATAR.id),
+        (avatar) => this.playSmokeBomb(avatar),
       );
       this.playersReplica.init();
 
@@ -716,6 +731,8 @@ export class GameScript {
 
   dispose() {
     this.avatarPicker.dispose();
+    for (const bomb of this.smokeBombs) bomb.dispose();
+    this.smokeBombs = [];
     this.pickerOpen = false;
 
     // Disconnect from multiplayer
@@ -803,6 +820,24 @@ export class GameScript {
 
   closeAvatarPicker(): void {
     this.avatarPicker.close();
+  }
+
+  /** A player changed avatar: a puff of smoke around them as the new one appears. */
+  private playSmokeBomb(avatar: AvatarComponent): void {
+    const parent = avatar.parent;
+    if (!parent) return;
+    const scale = avatar.scale.x || 1;
+    let height = 1.8;
+    try {
+      // The model's own height at 100%…
+      const measured = avatar.getDimensions().y / scale;
+      if (Number.isFinite(measured) && measured > 0.3) height = Math.min(measured, 6);
+    } catch {
+      // Not measurable yet: keep the default.
+    }
+    // …times the size the player picked, so the cloud fits the avatar in the world.
+    const at = avatar.position;
+    this.smokeBombs.push(new SmokeBomb(parent, { x: at.x, y: at.y, z: at.z }, height * scale));
   }
 
   /** The picker's handle on the game: it drives the camera while open. */
@@ -1095,6 +1130,11 @@ export class GameScript {
     this.playersReplica?.update(dt);
     this.nametags?.update(this.room?.state.players, this.room?.sessionId);
     this.avatarPicker.update(dt);
+    this.smokeBombs = this.smokeBombs.filter((bomb) => {
+      if (bomb.update(dt)) return true;
+      bomb.dispose();
+      return false;
+    });
     this.chatBubbles?.update(dt);
     this.broadcastLocalPlayerState(dt);
     this.syncInfoState(dt);
@@ -1153,7 +1193,7 @@ export class GameScript {
       // Our model follows the server; picks made while a player was still
       // spawning are caught here.
       const self = this.room.state.players.get(localId);
-      if (self) setCurrentAvatar(self.vrm || DEFAULT_AVATAR.id);
+      if (self) setCurrentAvatar(self.vrm || DEFAULT_AVATAR.id, self.avatarScale || 1);
       this.playersReplica?.syncAvatars();
     }
 
