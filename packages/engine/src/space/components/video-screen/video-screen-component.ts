@@ -15,7 +15,7 @@ import {
 	VideoTexture,
 } from "three";
 import { Component3D } from "../../abstract/component-3d";
-import { IS_EDIT_MODE, USER_INTERACTED } from "../../../internal/constants";
+import { IS_EDIT_MODE, USER_INTERACTED, CAMERA_LAYERS } from "../../../internal/constants";
 import Camera from "../../../camera";
 import { PositionalAudio } from "../../../internal/utils/positional-audio";
 import { DEFAULT_PLAY_AREA } from "./video-screen-data";
@@ -197,6 +197,12 @@ export class VideoScreenComponent extends Component3D<VideoScreenComponentData> 
 		// Just in front of the background, so the two never z-fight.
 		this._screen.position.z = 0.002;
 		this.add(this._screen);
+
+		// Video is display-referred (toneMapped: false): draw it after post
+		// processing so it keeps its exact colours and stays sharp (no TAA,
+		// motion blur or tone mapping). It is still depth tested against the scene.
+		this._background.layers.set(CAMERA_LAYERS.OVERLAY);
+		this._screen.layers.set(CAMERA_LAYERS.OVERLAY);
 
 		this._updateLook();
 		await this._loadIdleImage();

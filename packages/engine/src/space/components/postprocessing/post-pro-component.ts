@@ -14,7 +14,7 @@ import {
   SET_SHADOW_NEEDS_UPDATE,
 } from "../../../internal/constants";
 
-export type { PostProcessingComponentData } from "./post-pro-data";
+export type { PostProcessingComponentData, CinematicOptions } from "./post-pro-data";
 
 /**
  * Applies full-screen post-processing visual effects (filters) to the entire rendered scene.
@@ -100,6 +100,8 @@ export class PostProcessingComponent extends Component3D<PostProcessingComponent
   }
 
   private _update3D() {
+    postprocessing.cinematic.setOptions(this.data.cinematic);
+
     const opts = postprocessing.options;
 
     opts.enabled = this.data.enabled;
@@ -164,5 +166,8 @@ export class PostProcessingComponent extends Component3D<PostProcessingComponent
   /** @internal */
   protected dispose() {
     postprocessing.options.enabled = false;
+
+    // back to the default cinematic settings (spaces without the component keep it on)
+    postprocessing.cinematic.setOptions({});
   }
 }

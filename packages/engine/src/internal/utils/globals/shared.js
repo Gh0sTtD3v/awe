@@ -90,6 +90,17 @@ class Shared {
             value: 0,
         };
 
+        // Sun (lighting component) for screen space effects: direction the
+        // light travels (from the sun into the scene) and its intensity
+        // (0 when the lighting component is disabled).
+        this.sunDirection = {
+            value: new Vector3(0.5, -1, 0.5).normalize(),
+        };
+
+        this.sunIntensity = {
+            value: 0,
+        };
+
         // Shadow-only light index for dual-shadow system
         // Real-time light is always at index 1 (second directional light)
         this.shadowOnlyLightIndex = {

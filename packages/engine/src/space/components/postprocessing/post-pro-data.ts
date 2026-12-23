@@ -177,6 +177,16 @@ export interface PostProcessingComponentData extends Component3DData {
     };
 
     /**
+     * Settings of the cinematic HDR render pipeline. It is independent of the
+     * filter selected by {@link PostProcessingComponentData.postProType | postProType}
+     * (which, when enabled, runs on the pipeline's tone mapped output) and is
+     * on by default, also in spaces without a post-processing component.
+     *
+     * Every field is optional; missing fields use the defaults listed below.
+     */
+    cinematic?: CinematicOptions;
+
+    /**
      * @internal
      */
     customOpts?: Record<string, any>;
@@ -187,4 +197,132 @@ export interface PostProcessingComponentData extends Component3DData {
     customUpload?: {
         path?: string;
     };
+}
+
+/**
+ * @public
+ *
+ * Cinematic HDR render pipeline settings (see {@link PostProcessingComponentData.cinematic}).
+ *
+ * The scene renders into a linear HDR buffer, then: ambient occlusion and
+ * contact shadows, atmospheric height fog, temporal anti-aliasing, motion blur,
+ * bloom, exposure, white balance, filmic tone mapping and colour grading.
+ * Objects on the overlay render layer (`RenderLayers.OVERLAY`) are drawn after
+ * all of it, untouched.
+ */
+export interface CinematicOptions {
+    /** Turns the pipeline on or off. Defaults to `true`. */
+    enabled?: boolean;
+
+    /**
+     * Feature tier: `"ultra"`, `"high"`, `"medium"`, `"low"` or `"auto"`.
+     * `"auto"` starts at `"high"` on desktop and `"low"` on touch devices.
+     * Defaults to `"auto"`.
+     */
+    quality?: "auto" | "ultra" | "high" | "medium" | "low";
+
+    /** With `quality: "auto"`, lower the tier while the frame rate stays under `minFps`. Defaults to `true`. */
+    adaptiveQuality?: boolean;
+
+    /** Frame rate the adaptive quality defends. Defaults to `45`. */
+    minFps?: number;
+
+    /** Linear exposure multiplier applied before tone mapping. Defaults to `1`. */
+    exposure?: number;
+
+    /**
+     * Tone mapping curve. `"neutral"` (Khronos PBR Neutral) keeps authored colours;
+     * `"agx"` / `"aces"` are more filmic and desaturate bright colours. Defaults to `"neutral"`.
+     */
+    toneMapping?: "neutral" | "agx" | "aces" | "none";
+
+    /** AgX look: `"punchy"` (more contrast and saturation) or `"base"`. Defaults to `"punchy"`. */
+    agxLook?: "punchy" | "base";
+
+    /** Multiplier of the image based lighting from the environment map on every PBR material. Defaults to `1`. */
+    environmentIntensity?: number;
+
+    bloom?: {
+        /** Defaults to `true`. */
+        enabled?: boolean;
+        /**
+         * With `threshold` 0: mix factor with the blurred image (physically based lens
+         * scatter). With a threshold: additive gain. Defaults to `0.04`.
+         */
+        intensity?: number;
+        /** 0 = no threshold (physically based). Defaults to `0`. */
+        threshold?: number;
+        /** Soft knee of the threshold. Defaults to `0.5`. */
+        knee?: number;
+        /** Contribution of the wider blur levels, 0..1. Defaults to `0.7`. */
+        scatter?: number;
+    };
+
+    ao?: {
+        /** Screen space ambient occlusion. Defaults to `true`. */
+        enabled?: boolean;
+        /** Sampling radius in metres. Defaults to `0.9`. */
+        radius?: number;
+        /** Defaults to `1`. */
+        intensity?: number;
+        /** Screen space contact shadows towards the sun of the lighting component. Defaults to `true`. */
+        contactShadows?: boolean;
+        /** Ray length in metres. Defaults to `0.45`. */
+        contactShadowLength?: number;
+        /** 0..1. Defaults to `0.55`. */
+        contactShadowStrength?: number;
+    };
+
+    atmosphere?: {
+        /** Exponential height fog with forward sun scattering. Defaults to `true`. */
+        enabled?: boolean;
+        /** Extinction per metre at `baseHeight` (adds to the fog component). Defaults to `0.0004`. */
+        density?: number;
+        /** Density falloff per metre of height. Defaults to `0.06`. */
+        heightFalloff?: number;
+        /** Height (world Y) of the densest fog. Defaults to `0`. */
+        baseHeight?: number;
+        /** Strength of the sun's forward scattering glow in the haze. Defaults to `0.5`. */
+        sunScattering?: number;
+        /** Maximum fog opacity, 0..1. Defaults to `0.85`. */
+        maxOpacity?: number;
+        /** CSS colour of the haze; `null` uses the fog component colour. Defaults to `null`. */
+        color?: string | null;
+    };
+
+    taa?: {
+        /** Temporal anti-aliasing. Defaults to `true`. */
+        enabled?: boolean;
+        /** Sharpening after TAA, 0..1. Defaults to `0.35`. */
+        sharpness?: number;
+    };
+
+    motionBlur?: {
+        /** Velocity based (camera) motion blur. Avatars are excluded. Defaults to `true`. */
+        enabled?: boolean;
+        /** Shutter as a fraction of the frame (0.5 = 180 degrees). Defaults to `0.5`. */
+        intensity?: number;
+        /** Maximum blur length in pixels at 1080p width. Defaults to `32`. */
+        maxBlur?: number;
+    };
+
+    grading?: {
+        /** Defaults to `1.04`. */
+        contrast?: number;
+        /** Defaults to `1.04`. */
+        saturation?: number;
+        /** -1 (cool) .. 1 (warm). Defaults to `0.06`. */
+        temperature?: number;
+        /** -1 (magenta) .. 1 (green). Defaults to `0`. */
+        tint?: number;
+        /** 0..1. Defaults to `0.22`. */
+        vignette?: number;
+        /** Film grain amount. Defaults to `0.025`. */
+        grain?: number;
+        /** Lens chromatic aberration at the screen edges. Defaults to `0.0012`. */
+        chromaticAberration?: number;
+    };
+
+    /** Camera jumps longer than this (metres) in one frame reset the temporal history. Defaults to `6`. */
+    cutDistance?: number;
 }

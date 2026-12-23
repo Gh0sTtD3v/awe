@@ -23,6 +23,7 @@ import { EngineEvents } from "../engine-events";
 import Renderer from "../renderer";
 import Camera from "../../camera";
 import Scene from "../scene";
+import Shared from "../utils/globals/shared";
 
 const SHADOW_MAP_WIDTH = 2048;
 
@@ -191,6 +192,8 @@ export default class LightingWrapper extends Object3D {
   }
 
   desactivate(force = false) {
+    Shared.sunIntensity.value = 0;
+
     if (this.active) {
       this.ambientLight.intensity = Math.PI;
 
@@ -331,6 +334,9 @@ export default class LightingWrapper extends Object3D {
       }
 
       this.directionalLight.intensity = this.opts.intensity * Math.PI;
+
+      Shared.sunDirection.value.copy(this.opts.lightDirection).normalize();
+      Shared.sunIntensity.value = this.opts.intensity;
 
       this.directionalLight.target.position.copy(
         this.directionalLight.position

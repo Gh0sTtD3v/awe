@@ -14,9 +14,11 @@ import Renderer from "../../renderer";
 
 import Camera from "../../../camera";
 
-import { FBO_DEBUG, DPI } from "../../constants";
+import { FBO_DEBUG, DPI, CAMERA_LAYERS } from "../../constants";
 
 import Quad from "./quad";
+
+import Cinematic from "./cinematic";
 
 import emitter from "../../engine-emitter";
 import { EngineEvents } from "../../engine-events";
@@ -83,6 +85,9 @@ class PostProcessing {
       type: null,
     };
 
+    // HDR pipeline, configured by PostProcessingComponentData.cinematic
+    this.cinematic = Cinematic;
+
     globalThis.setupLights = true;
   }
 
@@ -101,10 +106,22 @@ class PostProcessing {
 
     let oldRenderTarget = Renderer.getRenderTarget();
 
-    if (
+    const filterEnabled =
       this.options.enabled == true &&
-      (this.options.value.amount != null ? this.options.value.amount > 0 : true)
-    ) {
+      this.options.value != null &&
+      (this.options.value.amount != null ? this.options.value.amount > 0 : true);
+
+    if (Cinematic.isActive()) {
+      this.renderCinematic(scene, camera, target, oldRenderTarget, filterEnabled);
+
+      return;
+    }
+
+    // overlay-layer objects render with everything else on the legacy path
+    const oldLayers = camera.layers.mask;
+    camera.layers.enable(CAMERA_LAYERS.OVERLAY);
+
+    if (filterEnabled) {
       Shared.isDynamicRendering.value = 0.0;
 
       const type = this.options.type;
@@ -151,6 +168,54 @@ class PostProcessing {
         Renderer.setRenderTarget(oldRenderTarget);
       }
     }
+
+    camera.layers.mask = oldLayers;
+  }
+
+  /**
+   * HDR path: the cinematic pipeline renders the scene, applies AO, contact
+   * shadows, atmosphere, TAA, motion blur, bloom, tone mapping and grading.
+   * A legacy filter (TV, LUT, Trippy, custom), when enabled, then runs on the
+   * tone mapped result. The legacy Bloom filter is skipped while the
+   * cinematic bloom is on (it would bloom twice).
+   */
+  renderCinematic(scene, camera, target, oldRenderTarget, filterEnabled) {
+    const type = this.options.type;
+
+    const legacyFilter =
+      filterEnabled &&
+      !(type == POST_TYPES.BLOOM && Cinematic.options.bloom.enabled);
+
+    const oldAutoClear = Renderer.autoClear;
+
+    Renderer.autoClear = false;
+
+    // only the per-frame view gets temporal effects (TAA, motion blur)
+    const isMain = target == null;
+
+    if (legacyFilter) {
+      Shared.isDynamicRendering.value = 0.0;
+
+      Cinematic.render(scene, camera, this.target, isMain);
+
+      if (type == "custom" && this.options?.value?.useOcclusion == true) {
+        this.renderOcclusionTarget(scene, camera);
+      }
+
+      Renderer.sortObjects = false;
+
+      this.quad.render(this.target, this.occlusion, this.options, target);
+
+      Renderer.sortObjects = true;
+    } else {
+      Cinematic.render(scene, camera, target, isMain);
+    }
+
+    if (oldRenderTarget != Renderer.getRenderTarget()) {
+      Renderer.setRenderTarget(oldRenderTarget);
+    }
+
+    Renderer.autoClear = oldAutoClear;
   }
 
   renderOcclusionTarget(scene, camera) {

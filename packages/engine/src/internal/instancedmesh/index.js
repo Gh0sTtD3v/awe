@@ -99,7 +99,6 @@ export class InstancedMeshFactory {
 
                 lightingMaterial = data.material.lightingMaterial;
                 lightingMaterial.side = 2;
-                lightingMaterial.envMapIntensity = 0;
             }
             else {
 
@@ -125,7 +124,8 @@ export class InstancedMeshFactory {
 
             lightingMaterial.side = 2;
 
-            lightingMaterial.envMapIntensity = 0;
+            // image based lighting like every other PBR surface
+            lightingMaterial.envMapIntensity = 1;
         }
 
 

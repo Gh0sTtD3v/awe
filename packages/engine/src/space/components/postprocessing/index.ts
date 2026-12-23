@@ -2,7 +2,7 @@ import { DefaultComponentFactory } from "../../abstract/default-component-factor
 import { POST_PROCESSINGS, POST_TYPES } from "./data";
 import { PostProcessingComponent } from "./post-pro-component";
 
-export type { PostProcessingComponentData } from "./post-pro-data";
+export type { PostProcessingComponentData, CinematicOptions } from "./post-pro-data";
 
 /** @internal */
 export class PostProComponentFactory extends DefaultComponentFactory<PostProcessingComponent> {

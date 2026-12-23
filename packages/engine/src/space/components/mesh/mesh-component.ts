@@ -4,7 +4,7 @@ import {
   Component3D,
   DataChangeOpts,
 } from "../../abstract/component-3d";
-import { BoxGeometry, Color } from "three";
+import { BoxGeometry, Color, NoColorSpace } from "three";
 import PipeLineMesh from "../../../internal/pipeline/pipeline-mesh";
 import {
   disposeMaterial,
@@ -24,7 +24,7 @@ export type {
   MeshGeometryData,
 } from "./mesh-data";
 
-import { MeshBasicMaterial, MeshLambertMaterial } from "../../../internal/xtend";
+import { MeshBasicMaterial, MeshStandardMaterial } from "../../../internal/xtend";
 import MeshToonMaterial from "../../../internal/rendering/materials/toon";
 import MeshOutlineMaterial from "../../../internal/rendering/materials/outline";
 import {
@@ -122,6 +122,7 @@ export class MeshComponent extends Component3D<MeshComponentData> {
     this._createPipelineMaterials();
     this._applyMaterialProps();
     this._updateImage();
+    this._updatePbrMaps();
 
     const castShadow = this.data.castShadow ?? true;
     const receiveShadow = this.data.receiveShadow ?? true;
@@ -209,7 +210,8 @@ export class MeshComponent extends Component3D<MeshComponentData> {
       }
       default: {
         diffuseMaterial = new MeshBasicMaterial({ side: 2, plugins });
-        lightingMaterial = new MeshLambertMaterial({ side: 2, plugins });
+        // physically based: image based lighting, roughness / normal maps
+        lightingMaterial = new MeshStandardMaterial({ side: 2, plugins });
         this.mesh.geometry.groups = [];
         break;
       }
@@ -273,6 +275,62 @@ export class MeshComponent extends Component3D<MeshComponentData> {
         lm.forEach(applyToMat);
       } else {
         applyToMat(lm);
+      }
+    }
+
+    const pbr = this._pbrMaterial();
+    if (pbr) {
+      pbr.roughness = this.data.roughness ?? 0.8;
+      pbr.metalness = this.data.metalness ?? 0;
+      const normalScale = this.data.normalScale ?? 1;
+      pbr.normalScale.set(normalScale, normalScale);
+    }
+  }
+
+  /** The lit physically based material of the default render mode (null otherwise). */
+  private _pbrMaterial(): any {
+    const lm = (this.mesh as any).lightingMaterials?.material;
+    return lm && !Array.isArray(lm) && lm.isMeshStandardMaterial ? lm : null;
+  }
+
+  private _pbrMapUrls = { normalMap: "", roughnessMap: "" };
+
+  /** Loads the normal / roughness maps (linear data textures) onto the PBR material. */
+  private async _updatePbrMaps() {
+    const pbr = this._pbrMaterial();
+
+    for (const key of ["normalMap", "roughnessMap"] as const) {
+      const url = imageUrl(this.data[key]) || "";
+
+      if (pbr == null) {
+        this._pbrMapUrls[key] = "";
+        continue;
+      }
+
+      if (pbr[key]?.userData?.url === url && url) continue;
+
+      this._pbrMapUrls[key] = url;
+
+      if (!url) {
+        if (pbr[key]) {
+          pbr[key] = null;
+          pbr.needsUpdate = true;
+        }
+        continue;
+      }
+
+      try {
+        const texture = await Subsystems.textures.loadTexture(url);
+
+        // the data changed (or the material was rebuilt) while loading
+        if (this._pbrMapUrls[key] !== url || this._pbrMaterial() !== pbr) continue;
+
+        texture.colorSpace = NoColorSpace;
+        texture.userData.url = url;
+        pbr[key] = texture;
+        pbr.needsUpdate = true;
+      } catch (err) {
+        console.error(err);
       }
     }
   }
@@ -469,6 +527,7 @@ export class MeshComponent extends Component3D<MeshComponentData> {
         this._createPipelineMaterials();
         this._applyMaterialProps();
         this._updateImage();
+        this._updatePbrMaps();
       }
     }
 
@@ -480,13 +539,23 @@ export class MeshComponent extends Component3D<MeshComponentData> {
     ) {
       if (
         opts.prev?.color != this.data.color ||
-        opts.prev?.opacity != this.data.opacity
+        opts.prev?.opacity != this.data.opacity ||
+        opts.prev?.roughness != this.data.roughness ||
+        opts.prev?.metalness != this.data.metalness ||
+        opts.prev?.normalScale != this.data.normalScale
       ) {
         this._applyMaterialProps();
       }
 
       if (imageUrl(opts.prev?.image) != imageUrl(this.data.image)) {
         this._updateImage();
+      }
+
+      if (
+        imageUrl(opts.prev?.normalMap) != imageUrl(this.data.normalMap) ||
+        imageUrl(opts.prev?.roughnessMap) != imageUrl(this.data.roughnessMap)
+      ) {
+        this._updatePbrMaps();
       }
     }
 

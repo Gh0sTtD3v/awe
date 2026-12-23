@@ -194,7 +194,9 @@ export class TerrainComponent extends Component3D<any> {
             lighting: new MeshStandardMaterial({ fog: true }),
         };
 
-        this.materials.lighting.envMapIntensity = 0;
+        // image based lighting like every other PBR surface (the scene-wide
+        // balance is PostProcessingComponentData.cinematic.environmentIntensity)
+        this.materials.lighting.envMapIntensity = 1;
 
         this.mesh = new PipeLineMesh(
             geometry,

@@ -65,6 +65,33 @@ export interface MeshComponentData extends Component3DData {
   image?: Image;
 
   /**
+   * Physically based surface roughness, 0 (mirror) to 1 (fully diffuse).
+   * Multiplies {@link MeshComponentData.roughnessMap | roughnessMap} when set. Defaults to `0.8`.
+   */
+  roughness?: number;
+
+  /**
+   * Physically based metalness, 0 (dielectric) to 1 (metal). Defaults to `0`.
+   */
+  metalness?: number;
+
+  /**
+   * Tangent space normal map (URL or `{ url }`), tiled like {@link MeshComponentData.image | image}.
+   * Defaults to `""` (none).
+   */
+  normalMap?: Image;
+
+  /**
+   * Strength of the normal map. Defaults to `1`.
+   */
+  normalScale?: number;
+
+  /**
+   * Roughness map (URL or `{ url }`, green channel, glTF convention). Defaults to `""` (none).
+   */
+  roughnessMap?: Image;
+
+  /**
    * Opacity of the mesh, from 0 (fully transparent) to 1 (fully opaque).
    * When set below 1, transparency is automatically enabled. Defaults to `1`.
    */

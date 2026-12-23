@@ -1,4 +1,4 @@
-import { Camera, type Space } from "@oncyberio/engine";
+import { Camera, RenderLayers, type Space } from "@oncyberio/engine";
 import { CanvasTexture, LinearFilter, SRGBColorSpace, Sprite, SpriteMaterial, Vector3 } from "three";
 import type { ChatMessage } from "../../shared/messages";
 
@@ -140,6 +140,7 @@ export class ChatBubbles {
     sprite.scale.set(canvas.width * metresPerPx, canvas.height * metresPerPx, 1);
     sprite.center.set(0.5, 0); // anchored at the tail
     sprite.renderOrder = 10;
+    sprite.layers.set(RenderLayers.OVERLAY); // drawn after post processing: crisp, not tone mapped
     sprite.visible = false;
     this.space.scene.add(sprite);
 
