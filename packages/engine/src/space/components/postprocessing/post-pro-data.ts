@@ -238,6 +238,12 @@ export interface CinematicOptions {
      */
     toneMapping?: "neutral" | "agx" | "aces" | "none";
 
+    /**
+     * `"neutral"` only: how much the darkest tones are deepened, 0..1. `0` matches the
+     * untonemapped renderer, `1` is Khronos PBR Neutral's full toe. Defaults to `0.6`.
+     */
+    toe?: number;
+
     /** AgX look: `"punchy"` (more contrast and saturation) or `"base"`. Defaults to `"punchy"`. */
     agxLook?: "punchy" | "base";
 

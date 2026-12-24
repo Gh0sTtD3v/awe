@@ -160,7 +160,16 @@ class CinematicPipeline {
         this._fogColor = new Color();
         this._whiteBalance = new Vector3(1, 1, 1);
 
-        this._perf = { last: 0, ema: 0, slowTime: 0, fastTime: 0, cooldownUntil: 0 };
+        this._perf = {
+            last: 0,
+            ema: 0,
+            slowTime: 0,
+            fastTime: 0,
+            cooldownUntil: 0,
+            trial: null,
+            raisedAt: 0,
+            upBlockedUntil: 0,
+        };
 
         // scene lights, refreshed periodically (see _beginExtraRender)
         this._lightCache = { scene: null, lights: [], masks: [], uses: 0 };
@@ -266,6 +275,9 @@ class CinematicPipeline {
 
         // adaptive quality moves between this tier and "low"
         this._baseTier = name;
+
+        // a pending "did lowering help" check belongs to the old tier
+        this._perf.trial = null;
 
         this._setTier(name);
     }
@@ -396,6 +408,7 @@ class CinematicPipeline {
                 uBloomIntensity: { value: 0 },
                 uBloomAdditive: { value: 0 },
                 uExposure: { value: 1 },
+                uToe: { value: 0 },
                 uWhiteBalance: { value: this._whiteBalance },
                 uContrast: { value: 1 },
                 uSaturation: { value: 1 },
@@ -983,6 +996,7 @@ class CinematicPipeline {
         u.uBloomIntensity.value = o.bloom.intensity;
         u.uBloomAdditive.value = o.bloom.threshold > 0 ? 1 : 0;
         u.uExposure.value = o.exposure;
+        u.uToe.value = o.toe;
         u.uContrast.value = g.contrast;
         u.uSaturation.value = g.saturation;
         u.uVignette.value = g.vignette;
@@ -1019,7 +1033,32 @@ class CinematicPipeline {
 
         const o = this.options;
 
-        if (o.quality !== "auto" || !o.adaptiveQuality || now < p.cooldownUntil) return;
+        if (o.quality !== "auto" || !o.adaptiveQuality) return;
+
+        // A step down is kept only if it bought frame time. When the scene
+        // itself is the bottleneck (draw calls, game logic, assets streaming
+        // in) lower post quality just looks worse at the same frame rate.
+        const trial = p.trial;
+
+        if (trial && now >= trial.checkAt) {
+            p.trial = null;
+
+            if (p.ema > trial.ema * 0.9) {
+                this._setTier(trial.from);
+
+                console.info(
+                    `[render] lowering quality did not help (${Math.round(1000 / trial.ema)} -> ` +
+                        `${Math.round(1000 / p.ema)} fps): back to "${this.tierName}"`
+                );
+
+                p.slowTime = 0;
+                p.fastTime = 0;
+                p.cooldownUntil = now + 60000;
+                return;
+            }
+        }
+
+        if (now < p.cooldownUntil) return;
 
         const budget = 1000 / Math.max(1, o.minFps);
         const index = TIER_ORDER.indexOf(this.tierName);
@@ -1027,14 +1066,20 @@ class CinematicPipeline {
 
         p.slowTime = p.ema > budget ? p.slowTime + dt : Math.max(0, p.slowTime - dt);
 
-        // well inside the budget: room to climb back (never above the starting tier)
-        p.fastTime = p.ema < budget * 0.6 ? (p.fastTime || 0) + dt : 0;
+        // inside the budget: room to climb back (never above the starting tier)
+        p.fastTime = p.ema < budget * 0.75 && now >= p.upBlockedUntil ? p.fastTime + dt : 0;
 
         if (p.slowTime > 6000 && index >= 0 && index < TIER_ORDER.length - 1) {
+            const from = this.tierName;
+
+            // too slow right after a step up: that tier is too heavy here
+            if (now - p.raisedAt < 15000) p.upBlockedUntil = now + 120000;
+
             this._setTier(TIER_ORDER[index + 1]);
 
             console.info(`[render] sustained ${Math.round(1000 / p.ema)} fps: quality lowered to "${this.tierName}"`);
 
+            p.trial = { from, ema: p.ema, checkAt: now + 3000 };
             p.slowTime = 0;
             p.fastTime = 0;
             p.cooldownUntil = now + 5000;
@@ -1043,6 +1088,7 @@ class CinematicPipeline {
 
             console.info(`[render] sustained ${Math.round(1000 / p.ema)} fps: quality raised to "${this.tierName}"`);
 
+            p.raisedAt = now;
             p.slowTime = 0;
             p.fastTime = 0;
             p.cooldownUntil = now + 5000;

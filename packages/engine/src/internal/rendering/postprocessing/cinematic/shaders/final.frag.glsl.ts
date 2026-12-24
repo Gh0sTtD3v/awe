@@ -16,6 +16,7 @@ uniform float uFrame;
 uniform float uBloomIntensity;
 uniform float uBloomAdditive;
 uniform float uExposure;
+uniform float uToe;
 uniform vec3 uWhiteBalance;
 uniform float uContrast;
 uniform float uSaturation;
@@ -111,14 +112,18 @@ vec3 aces( vec3 color ) {
     return clamp( color, 0.0, 1.0 );
 }
 
-// --- neutral: Khronos PBR Neutral's highlight shoulder, without its toe ---
-// The toe subtracts up to 0.04 from every dark colour, which crushed shadows
-// compared with the engine's untonemapped look. Below the shoulder colours
-// pass through unchanged.
+// --- neutral: Khronos PBR Neutral with an adjustable toe ---
+// uToe scales the toe, which subtracts up to 0.04 from dark colours: 1 is the
+// Khronos curve, 0 leaves everything below the highlight shoulder as the
+// engine's untonemapped renderer had it.
 
 vec3 neutral( vec3 color ) {
-    const float StartCompression = 0.8;
+    float StartCompression = 0.8 - 0.04 * uToe;
     const float Desaturation = 0.15;
+
+    float x = min( color.r, min( color.g, color.b ) );
+    float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+    color -= offset * uToe;
 
     float peak = max( color.r, max( color.g, color.b ) );
     if ( peak < StartCompression ) return color;

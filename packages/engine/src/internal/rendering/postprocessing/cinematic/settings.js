@@ -25,6 +25,12 @@ export const CINEMATIC_DEFAULTS = {
      */
     toneMapping: "neutral",
 
+    /**
+     * "neutral" only: how much the darkest tones are deepened, 0..1. 0 matches
+     * the untonemapped renderer, 1 is Khronos PBR Neutral's full toe.
+     */
+    toe: 0.6,
+
     /** AgX look: "punchy" (contrast + saturation) or "base". */
     agxLook: "punchy",
 

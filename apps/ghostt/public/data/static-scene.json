@@ -280,6 +280,7 @@
         "quality": "auto",
         "exposure": 1,
         "toneMapping": "neutral",
+        "toe": 0.6,
         "agxLook": "punchy",
         "environmentIntensity": 1,
         "bloom": { "enabled": true, "intensity": 0.04, "threshold": 0, "scatter": 0.7 },
