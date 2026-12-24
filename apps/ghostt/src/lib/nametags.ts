@@ -6,7 +6,7 @@ import { voiceStore } from "@/lib/voice-store";
 /** Space between the top of the avatar's head and the bottom of the tag, in metres. */
 const HEAD_GAP = 0.12;
 /** World height of a tag, in metres. Its width follows the name. */
-const TAG_HEIGHT = 0.3;
+const TAG_HEIGHT = 0.24;
 /** Space between a tag and a chat bubble above it, in metres. */
 const BUBBLE_GAP = 0.06;
 /** Tags start fading out here and are gone at VISIBLE_RANGE, in metres from the camera. */
